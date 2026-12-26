@@ -81,8 +81,10 @@ commands:
   g-ping: g-pong
   g-pong: g-ping
 EOF
-    assertContains "$(g-loop 2>&1)" "g-loop: command not found"
-    assertContains "$(g-ping 2>&1)" "g-ping: command not found"
+    (g-loop > /dev/null 2>&1)
+    assertEquals 127 $?
+    (g-ping > /dev/null 2>&1)
+    assertEquals 127 $?
 }
 
 test_keeps_previous_handler() {
