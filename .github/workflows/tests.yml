@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A new push replaces the run for the push before it. Few macOS runners are
+# available, and outdated runs would hold them up.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: ${{ matrix.os }}
