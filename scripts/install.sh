@@ -3,8 +3,8 @@
 # Installer for gnarly
 #
 # This script installs gnarly to a hidden directory in the user's home
-# directory and adds a line to the user's .bashrc to source the gnarly
-# script.
+# directory and adds lines to the user's .bashrc or .zshrc to source the
+# gnarly script. Run it again to update gnarly to the latest release.
 
 set -e
 
@@ -19,6 +19,48 @@ get_latest_release() {
         grep '"tag_name":' |
         head -n 1 |
         sed -E 's/.*"v*([^"]+)".*/\1/'
+}
+
+# Print the startup files that should source gnarly: the one for the user's login
+# shell, whether or not it exists yet, and the one for the other shell if it does
+find_startup_files() {
+    local bashrc="$HOME/.bashrc"
+    local zshrc="${ZDOTDIR:-$HOME}/.zshrc"
+
+    case "${SHELL:-}" in
+        */zsh)
+            echo "$zshrc"
+            if [ -f "$bashrc" ]; then echo "$bashrc"; fi
+            ;;
+        *)
+            echo "$bashrc"
+            if [ -f "$zshrc" ]; then echo "$zshrc"; fi
+            ;;
+    esac
+}
+
+# Add the gnarly configuration to a startup file, unless it's already there
+add_to_startup_file() {
+    local source_line="source \"\$HOME/.gnarly/gnarly.sh\""
+    if [ -f "$1" ] && grep -qF "$source_line" "$1"; then
+        return
+    fi
+
+    echo "Adding gnarly to $1..."
+    cat >> "$1" << EOF
+
+# ================== Gnarly configuration ===================
+# Allowed search paths for gnarly configuration files
+# (Separate multiple paths with colons)
+export GNARLY_PATH=\$HOME
+
+# Source the gnarly script to make it available in your shell
+$source_line
+
+# Uncomment for a convenient gnarly alias
+# alias g='gnarly'
+# ===========================================================
+EOF
 }
 
 # Install gnarly
@@ -47,36 +89,23 @@ install_gnarly() {
     curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPO/v$version/VERSION" -o "$INSTALL_DIR/VERSION"
     curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPO/v$version/LICENSE" -o "$INSTALL_DIR/LICENSE"
 
-    # Add sourcing to .bashrc if it's not already there
-    local source_line="source \"\$HOME/.gnarly/gnarly.sh\""
-    if ! grep -q "$source_line" "$HOME/.bashrc"; then
-        echo "Adding gnarly to your .bashrc..."
-        cat >> "$HOME/.bashrc" << EOF
-
-# ================== Gnarly configuration ===================
-# Allowed search paths for gnarly configuration files
-# (Separate multiple paths with colons)
-export GNARLY_PATH=\$HOME
-
-# Source the gnarly script to make it available in your shell
-$source_line
-
-# Uncomment for a convenient gnarly alias
-# alias g='gnarly'
-# ===========================================================
-EOF
-    fi
+    local startup_file
+    local startup_files=()
+    while IFS= read -r startup_file; do
+        startup_files+=("$startup_file")
+        add_to_startup_file "$startup_file"
+    done <<< "$(find_startup_files)"
 
     echo "Gnarly installed successfully!"
     echo
     echo "Please open a new terminal or run the following command to start using gnarly:"
-    echo "  source ~/.bashrc"
+    echo "  source ${startup_files[0]}"
     echo
     echo "Be sure to set the GNARLY_PATH environment variable to include all paths"
     echo "under which you want gnarly to search for .gnarly.yml config files."
     echo
-    echo "The following setting has been added to your .bashrc, in which case gnarly"
-    echo "will only find gnarly config files under your home directory:"
+    echo "The installer sets it as follows, in which case gnarly will only find config"
+    echo "files under your home directory:"
     echo "  export GNARLY_PATH=\$HOME"
     echo
     echo "You can add multiple paths separated by colons, e.g.:"
