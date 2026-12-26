@@ -78,6 +78,7 @@ test_zsh_gnarly_command() {
     assertContains "$(in_zsh 'gnarly init')" "Creating .gnarly.yml"
     assertEquals "gecho" "$(in_zsh gnarly)"
     assertEquals 'echo "gecko"' "$(in_zsh 'gnarly show gecho')"
+    assertEquals "gecko" "$(in_zsh 'gnarly run gecho')"
     assertContains "$(in_zsh 'gnarly --version')" "version v$(cat "$GNARLY_HOME/VERSION")"
 }
 

@@ -122,6 +122,39 @@ commands:
   gst: git status "$@"
 ```
 
+## Listing Commands
+
+`gnarly` lists the names of the commands you can use in the current directory.
+`gnarly --verbose` also shows what each one does: the `description` of a script
+if it has one, or the first line of a simple command.
+
+```yaml
+commands:
+  gst: git status "$@"
+  deploy:
+    description: Build the site and upload it to staging
+    script: |
+      ./build.sh
+      ./upload.sh staging
+```
+
+```bash
+$ gnarly --verbose
+deploy: Build the site and upload it to staging
+gst: git status "$@"
+```
+
+## Running a Command by Name
+
+`gnarly run <command> [arguments]` runs a command without waiting for the shell
+to not find it. Use it when the name alone doesn't work:
+
+- For a command with the same name as a program, such as `gnarly run test`.
+- In a shell without the hook, such as the bash 3.2 that macOS comes with.
+- In a script or a CI job, where `gnarly.sh` hasn't been sourced. It can be run
+  directly there: `bash ~/.gnarly/gnarly.sh run deploy`. Config files are found
+  only under `GNARLY_PATH`, which is your home directory unless you set it.
+
 ## What Commands Can and Can't Do
 
 - Commands are bash scripts, in zsh too. They see the variables that you
@@ -129,7 +162,7 @@ commands:
 - Commands run in a subshell, so `cd`, `export` and similar commands have no
   effect on the shell that you type in.
 - gnarly runs only when the shell finds no alias, function, builtin or program
-  with that name. A command named `test` never reaches gnarly.
+  with that name. A command named `test` needs `gnarly run test`.
 - A command can call other gnarly commands, but not itself.
 - Names that gnarly doesn't know go to the command-not-found handler that your
   shell had before `gnarly.sh` was sourced, such as the one on Ubuntu that
