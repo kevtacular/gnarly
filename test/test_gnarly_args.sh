@@ -11,6 +11,7 @@ commands:
     script: |
       echo "Hello, \$G_NAME!"
 EOF
+    gnarly allow > /dev/null
 }
 
 create_gnarly_invalid_args_file() {
@@ -22,6 +23,7 @@ commands:
     script: |
       echo "Hello, \$G_NAME-invalid!"
 EOF
+    gnarly allow > /dev/null
 }
 
 test_command_with_args() {
@@ -58,6 +60,7 @@ commands:
     args: [cmd, arg, i, status, dir]
     script: echo "$cmd $arg $i $status $dir"
 EOF
+    gnarly allow > /dev/null
     assertEquals "1 2 3 4 5" "$(g-names 1 2 3 4 5)"
 }
 
@@ -69,6 +72,7 @@ commands:
     args: [G_FIRST]
     script: echo "$G_FIRST $1 $2 $#"
 EOF
+    gnarly allow > /dev/null
     assertEquals "[a b][c]" "$(g-simple "a b" c)"
     assertEquals "x x y 2" "$(g-named x y)"
 }

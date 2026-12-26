@@ -122,6 +122,37 @@ commands:
   gst: git status "$@"
 ```
 
+## Allowing a Config File
+
+gnarly runs commands from a `.gnarly.yml` file only after you allow that file.
+Otherwise, a repository that you clone could run its own code when you mistype
+a command.
+
+```bash
+$ greet Ada
+[ERROR] 'greet' was not run, because you haven't allowed /home/ada/myproj/.gnarly.yml
+[ERROR] Read that file first. If you trust it, run: gnarly allow
+$ gnarly allow
+Allowed /home/ada/myproj/.gnarly.yml
+$ greet Ada
+Hello, Ada!
+```
+
+- You need to allow each file once, and again whenever it changes, whether you
+  edited it or pulled a new version. gnarly then shows a `diff` command that
+  lists the changes.
+- A file that `gnarly init` made is allowed until you change it.
+- `gnarly deny` takes the approval back.
+- `gnarly`, `gnarly --verbose` and `gnarly show` work without it, because they
+  only read the file.
+- In a CI job, run `bash ~/.gnarly/gnarly.sh allow` first.
+
+This covers the `.gnarly.yml` file only. If a command starts another script in
+the project, gnarly doesn't notice when that script changes.
+
+gnarly keeps a copy of each allowed file in `~/.local/share/gnarly`, or in
+`$XDG_DATA_HOME/gnarly` if that is set.
+
 ## Listing Commands
 
 `gnarly` lists the names of the commands you can use in the current directory.

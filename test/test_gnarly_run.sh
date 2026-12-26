@@ -22,6 +22,7 @@ commands:
     G_LEFT_BEHIND=yes
     cd /
 EOF
+    gnarly allow > /dev/null
 }
 
 test_run() {

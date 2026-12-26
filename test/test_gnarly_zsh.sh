@@ -24,6 +24,7 @@ commands:
   g-bash: words="a b"; set -- $words; list=(x y); echo "$# ${list[0]} ${BASH_VERSION:+bash}"
   g-dir: echo "$GNARLY_CFG_DIR"
 EOF
+    gnarly allow > /dev/null
 }
 
 test_zsh_commands() {
@@ -82,12 +83,22 @@ test_zsh_gnarly_command() {
     assertContains "$(in_zsh 'gnarly --version')" "version v$(cat "$GNARLY_HOME/VERSION")"
 }
 
+test_zsh_needs_approval() {
+    create_gnarly_file
+    in_zsh 'gnarly deny' > /dev/null
+    result=$(in_zsh g-hello 2>&1)
+    assertEquals 126 $?
+    assertContains "$result" "'g-hello' was not run, because you haven't allowed $TEST_DIR/.gnarly.yml"
+    assertEquals "hello" "$(in_zsh 'gnarly allow > /dev/null; g-hello')"
+}
+
 # Settings that are not exported in .zshrc still apply
 test_zsh_settings() {
     printf 'commands:\n  g-other: echo other\n' > other.yml
     result=$(cd "$TEST_DIR" && unset GNARLY_PATH && zsh -f -c '
         GNARLY_PATH=$PWD; GNARLY_FILENAME=other.yml
         source "$1/gnarly.sh"
+        gnarly allow > /dev/null
         g-other' _ "$TEST_ROOT/..")
     assertEquals "other" "$result"
 }

@@ -66,6 +66,7 @@ jobs:
           export PATH="$RUNNER_TEMP/bash3:$PATH"
           bash --version | head -n 1
           cd test
+          bash test_gnarly_allow.sh
           bash test_gnarly_run.sh
           bash test_gnarly_zsh.sh
           bash test_install.sh

@@ -17,6 +17,7 @@ commands:
       echo "Line 1"
       echo "Line 2"
 EOF
+    gnarly allow > /dev/null
     expected=$'Line 1\nLine 2'
     result=$(testscript)
     assertEquals "Should execute multi-line script" "$expected" "$result"
@@ -42,6 +43,7 @@ test_exit_status_of_script() {
 commands:
   g-exit: sh -c "exit $1"
 EOF
+    gnarly allow > /dev/null
     local expected
     for expected in 0 1 2 3 127; do
         result=$(g-exit "$expected" 2>&1)
@@ -55,6 +57,7 @@ test_stdin() {
 commands:
   g-shout: tr a-z A-Z
 EOF
+    gnarly allow > /dev/null
     assertEquals "GECKO" "$(echo gecko | g-shout)"
 }
 
@@ -64,6 +67,7 @@ commands:
   g-outer: g-inner "$1"
   g-inner: echo "inner $1"
 EOF
+    gnarly allow > /dev/null
     assertEquals "inner x" "$(g-outer x)"
 }
 
@@ -71,6 +75,8 @@ test_command_calls_same_name_in_subdirectory() {
     mkdir sub
     printf 'commands:\n  g-build: echo root; cd sub && g-build\n' > .gnarly.yml
     printf 'commands:\n  g-build: echo sub\n' > sub/.gnarly.yml
+    gnarly allow > /dev/null
+    (cd sub && gnarly allow > /dev/null)
     assertEquals $'root\nsub' "$(g-build)"
 }
 
@@ -81,6 +87,7 @@ commands:
   g-ping: g-pong
   g-pong: g-ping
 EOF
+    gnarly allow > /dev/null
     (g-loop > /dev/null 2>&1)
     assertEquals 127 $?
     (g-ping > /dev/null 2>&1)
@@ -111,6 +118,19 @@ test_missing_yq() {
     assertContains "$result" "yq is required"
     result=$(PATH=$PWD/bin; gnarly 2>&1)
     assertContains "$result" "yq is required"
+}
+
+test_needs_approval() {
+    printf 'commands:\n  g-touch: touch ran\n' > .gnarly.yml
+    result=$(g-touch 2>&1)
+    assertEquals 126 $?
+    assertFalse "Should not run the command" "[ -e ran ]"
+    assertContains "$result" "run: gnarly allow"
+    assertNotContains "A name that isn't in the file is just not found" "$(nonexistent_command 2>&1)" "allow"
+
+    gnarly allow > /dev/null
+    g-touch
+    assertTrue "[ -e ran ]"
 }
 
 # Load and run the tests

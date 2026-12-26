@@ -23,6 +23,7 @@ commands:
   short-form: {args: [G_NAME], script: 'echo "Hi, $G_NAME"'}
   g-empty:
 EOF
+    gnarly allow > /dev/null
 }
 
 test_quotes_are_kept() {
