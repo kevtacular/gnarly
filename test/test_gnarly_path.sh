@@ -6,7 +6,7 @@ source common.sh
 _do_path_test() {
     local expect_to_find="$1"
     
-    gfile=$(realpath ".gnarly.yml")
+    gfile=$PWD/.gnarly.yml
     touch "$gfile"
 
     mkdir subdir

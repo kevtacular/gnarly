@@ -9,7 +9,7 @@ test_base() {
 }
 
 test_level1() {
-    gfile=$(realpath ".gnarly.yml")
+    gfile=$PWD/.gnarly.yml
     touch "$gfile"
     mkdir level1
     pushd level1 > /dev/null || exit 1
@@ -22,7 +22,7 @@ test_level1() {
 }
 
 test_level2() {
-    gfile=$(realpath ".gnarly.yml")
+    gfile=$PWD/.gnarly.yml
     touch "$gfile"
     mkdir -p level1/level2
     pushd level1/level2 > /dev/null || exit 1
@@ -35,7 +35,7 @@ test_level2() {
 }
 
 test_level3() {
-    gfile=$(realpath ".gnarly.yml")
+    gfile=$PWD/.gnarly.yml
     touch "$gfile"
     mkdir -p level1/level2/level3
     pushd level1/level2/level3 > /dev/null || exit 1
