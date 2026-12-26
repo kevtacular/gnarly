@@ -10,12 +10,13 @@ permissions:
 
 jobs:
   test:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }}, ${{ matrix.yq }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        yq: [mikefarah/yq, kislyuk/yq]
     steps:
       - uses: actions/checkout@v4
 
@@ -23,14 +24,28 @@ jobs:
         run: curl -fsSL https://github.com/kward/shunit2/archive/refs/tags/v2.1.8.tar.gz | tar xz -C test
 
       # macOS ships bash 3.2, which has no command-not-found hook
-      - name: Install a current bash and yq (macOS)
+      - name: Install a current bash (macOS)
         if: runner.os == 'macOS'
-        run: brew install bash yq
+        run: brew install bash
 
-      - name: Show versions
+      # Homebrew's yq, and the yq preinstalled on GitHub's Linux runners, is
+      # mikefarah/yq. On Linux the other one comes from apt, as on WSL.
+      - name: Install yq
         run: |
-          bash --version | head -n 1
+          case "$RUNNER_OS ${{ matrix.yq }}" in
+            "macOS mikefarah/yq") brew install yq ;;
+            "macOS kislyuk/yq") brew uninstall --ignore-dependencies yq || true; brew install python-yq ;;
+            "Linux kislyuk/yq") sudo apt-get update -q && sudo apt-get install -yq yq ;;
+          esac
+
+      - name: Check that the intended yq is the one in use
+        run: |
           yq --version
+          if yq --version | grep -q mikefarah; then found=mikefarah/yq; else found=kislyuk/yq; fi
+          [ "$found" = "${{ matrix.yq }}" ]
+
+      - name: Show the bash version
+        run: bash --version | head -n 1
 
       - name: Run tests
         run: bash test/run_tests.sh
