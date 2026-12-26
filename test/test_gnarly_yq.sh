@@ -21,7 +21,7 @@ commands:
     script: |
       echo "$G_GREETING, $G_NAME!"
   short-form: {args: [G_NAME], script: 'echo "Hi, $G_NAME"'}
-  empty:
+  g-empty:
 EOF
 }
 
@@ -49,7 +49,7 @@ test_args() {
 
 test_empty_command_is_not_found() {
     create_gnarly_file
-    assertContains "$(empty 2>&1)" "command not found"
+    assertContains "$(g-empty 2>&1)" "command not found"
 }
 
 test_name_with_quote_is_not_found() {
@@ -60,7 +60,7 @@ test_name_with_quote_is_not_found() {
 
 test_list_keeps_file_order() {
     create_gnarly_file
-    assertEquals $'zebra\nmy-command\nmy.command\ntwo-lines\ngreet\nshort-form\nempty' "$(gnarly)"
+    assertEquals $'zebra\nmy-command\nmy.command\ntwo-lines\ngreet\nshort-form\ng-empty' "$(gnarly)"
 }
 
 test_show_name_with_punctuation() {
