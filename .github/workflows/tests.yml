@@ -1,0 +1,43 @@
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shunit2
+        run: curl -fsSL https://github.com/kward/shunit2/archive/refs/tags/v2.1.8.tar.gz | tar xz -C test
+
+      # macOS ships bash 3.2, which has no command-not-found hook
+      - name: Install a current bash and yq (macOS)
+        if: runner.os == 'macOS'
+        run: brew install bash yq
+
+      - name: Show versions
+        run: |
+          bash --version | head -n 1
+          yq --version
+
+      - name: Run tests
+        run: bash test/run_tests.sh
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck --version
+      - run: shellcheck --severity=warning gnarly.sh scripts/*.sh test/*.sh
