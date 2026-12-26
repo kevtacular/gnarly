@@ -42,5 +42,36 @@ test_invalid_arg_name() {
     assertContains "Should error on invalid argument name" "$result" "Invalid argument name"
 }
 
+test_args_are_literal() {
+    create_gnarly_args_file
+    assertEquals "Hello, Ada Lovelace!" "$(greet "Ada Lovelace")"
+    assertEquals 'Hello, $HOME; `id` "x"!' "$(greet '$HOME; `id` "x"')"
+    assertEquals "Hello, *!" "$(greet '*')"
+    assertEquals "Hello, !" "$(greet '')"
+}
+
+test_any_valid_arg_name() {
+    # These were once the names of gnarly's own variables
+    cat > .gnarly.yml << 'EOF'
+commands:
+  g-names:
+    args: [cmd, arg, i, status, dir]
+    script: echo "$cmd $arg $i $status $dir"
+EOF
+    assertEquals "1 2 3 4 5" "$(g-names 1 2 3 4 5)"
+}
+
+test_positional_parameters() {
+    cat > .gnarly.yml << 'EOF'
+commands:
+  g-simple: printf '[%s]' "$@"
+  g-named:
+    args: [G_FIRST]
+    script: echo "$G_FIRST $1 $2 $#"
+EOF
+    assertEquals "[a b][c]" "$(g-simple "a b" c)"
+    assertEquals "x x y 2" "$(g-named x y)"
+}
+
 # Load and run the tests
 source "$SHUNIT_HOME/shunit2"
