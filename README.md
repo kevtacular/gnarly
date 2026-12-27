@@ -33,6 +33,15 @@ that name, and gnarly works with either:
 For mikefarah/yq, use version 4.16 or later. The kislyuk one also needs
 [jq](https://jqlang.org), which `apt` installs with it.
 
+### Platforms
+
+- **Tested on every change:** recent versions of Ubuntu and macOS, each with
+  bash 5, zsh and both `yq` tools. On macOS, bash 5 comes from Homebrew. The
+  bash 3.2 that macOS comes with is tested too, for what works with it.
+- **Expected to work:** Ubuntu on WSL2, other Linux systems, and bash 4. The
+  automatic tests don't cover these.
+- **Not supported:** Windows without WSL, such as PowerShell or Git Bash.
+
 ## Installation
 
 Once you have what's listed under [Requirements](#requirements), use the
@@ -361,4 +370,5 @@ Then run all of the test suites. They need bash 4 or later, so on macOS, run
 test/run_tests.sh
 ```
 
-The same tests run on Linux and macOS for every pull request.
+The same tests run on Ubuntu and macOS for every pull request, as described under
+[Platforms](#platforms).
