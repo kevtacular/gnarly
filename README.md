@@ -8,17 +8,24 @@ To install gnarly, you can use the `install.sh` script.
 curl -sSL https://raw.githubusercontent.com/kevtacular/gnarly/master/scripts/install.sh | bash
 ```
 
-This will install `gnarly` to `~/.gnarly` and add a line to your `.bashrc` to source the script. You will need to open a new terminal session or run `source ~/.bashrc` for the changes to take effect.
+This will install `gnarly` to `~/.gnarly` and add a few lines to your `.bashrc` or `.zshrc` (or both, if you have both) to source the script. Open a new terminal session for the changes to take effect.
+
+Run the same command again to update to the latest release.
 
 ## Overview
 
 Gnarly is similar to the aliases commonly used in shells such as bash, but the
 alias definitions are stored in YAML files.
 
-_NOTE: Gnarly currently supports only the bash shell. It requires `yq` to be
-installed and on the `$PATH`._
+Gnarly works in bash 4 or later and in zsh.
 
-Two different tools are named `yq`, and gnarly works with either:
+In zsh, gnarly runs your commands in bash, so that a shared `.gnarly.yml` file
+does the same thing for everyone. The bash 3.2 that macOS comes with is enough
+for that, but it can't be the shell that you type in, because it has no hook for
+commands that are not found. Use zsh there, or a newer bash from Homebrew.
+
+Gnarly requires `yq` to be installed and on the `$PATH`. Two
+different tools have that name, and it works with either:
 
 | Tool                                                | Usually installed with                                   |
 | --------------------------------------------------- | -------------------------------------------------------- |
@@ -29,7 +36,7 @@ For mikefarah/yq, use version 4.16 or later. The kislyuk one also needs
 [jq](https://jqlang.org), which `apt` installs with it.
 
 Gnarly works by defining a shell _hook_ that gets called whenever a command is
-not found. For example, if you try to execute this command in your bash shell,
+not found. For example, if you try to execute this command in your shell,
 the shell will not likely find a matching executable:
 
 ```bash
@@ -44,8 +51,9 @@ commands:
   gecho: echo "gecko"
 ```
 
-Now, when the bash shell can't find a `gecho` executable, it calls the gnarly
-hook (a function named `command_not_found_handle()`), which finds this command
+Now, when the shell can't find a `gecho` executable, it calls the gnarly
+hook (a function named `command_not_found_handle()` in bash and
+`command_not_found_handler()` in zsh), which finds this command
 in the `.gnarly.yml` file and executes the corresponding command:
 
 ```bash
@@ -116,6 +124,8 @@ commands:
 
 ## What Commands Can and Can't Do
 
+- Commands are bash scripts, in zsh too. They see the variables that you
+  `export`, but in zsh not your shell functions, aliases or other variables.
 - Commands run in a subshell, so `cd`, `export` and similar commands have no
   effect on the shell that you type in.
 - gnarly runs only when the shell finds no alias, function, builtin or program

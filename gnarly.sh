@@ -1,5 +1,12 @@
 #!/bin/bash
 
+# Source this file from .bashrc or .zshrc.
+#
+# The code is bash. In zsh, the first part below defines the "gnarly" command
+# and zsh's command-not-found handler, and both of them run this file in bash.
+# That way a .gnarly.yml file works the same for everyone who uses it, whichever
+# shell they type in.
+
 # Overridable Settings
 if [ -z "${GNARLY_DEBUG+x}" ]; then
     GNARLY_DEBUG=${GNARLY_DEBUG:-0}
@@ -12,6 +19,47 @@ fi
 if [ -z "${GNARLY_PATH+x}" ]; then
     GNARLY_PATH="$HOME"
 fi
+
+if [ -n "${ZSH_VERSION-}" ]; then
+    # shellcheck disable=SC2296,SC2298  # zsh for "the directory of this file, with symlinks resolved"
+    GNARLY_HOME=${${(%):-%x}:A:h}
+
+    # Keep a handler that the shell already had, for commands that aren't gnarly's
+    if (( ${+functions[command_not_found_handler]} )) &&
+        [[ "${functions[command_not_found_handler]}" != *_gnarly_* ]]; then
+        # shellcheck disable=SC2154
+        functions[_gnarly_previous_handler]=${functions[command_not_found_handler]}
+    fi
+
+    _gnarly_in_bash() {
+        if (( ! ${+commands[bash]} )); then
+            echo "[ERROR] gnarly needs bash, but it is not in PATH" >&2
+            return 127
+        fi
+        GNARLY_DEBUG=$GNARLY_DEBUG GNARLY_FILENAME=$GNARLY_FILENAME GNARLY_PATH=$GNARLY_PATH \
+            command bash "$GNARLY_HOME/gnarly.sh" "$@"
+    }
+
+    gnarly() {
+        _gnarly_in_bash "$@"
+    }
+
+    command_not_found_handler() {
+        local definition
+        if definition=$(_gnarly_in_bash --lookup "$1"); then
+            _gnarly_in_bash --run-definition "$definition" "$@"
+        elif (( ${+functions[_gnarly_previous_handler]} )); then
+            _gnarly_previous_handler "$@"
+        else
+            echo "zsh: command not found: $1" >&2
+            return 127
+        fi
+    }
+
+    return
+fi
+
+# Everything from here on runs only in bash
 
 # Fixed Settings - do not override these outside of gnarly.sh
 if [ -z "${GNARLY_HOME+x}" ]; then
@@ -411,3 +459,33 @@ gnarly() {
             return $E_INVALID_ARGS
     esac
 }
+
+# bash 3.2, which macOS comes with, has no command-not-found hook. There, define
+# a function for each command, so that a command can still call other ones.
+_gnarly_define_commands() {
+    local name
+    while IFS= read -r name; do
+        if [[ "$name" =~ ^[a-zA-Z0-9_.-]+$ ]] && ! type "$name" >/dev/null 2>&1; then
+            eval "$name() { (command_not_found_handle $name \"\$@\"); }"
+        fi
+    done <<< "$(gnarly)"
+}
+
+# When this file is run instead of sourced, act as the "gnarly" command.
+# The first two options are for the zsh handler above.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    case "$1" in
+        --lookup)
+            _gnarly_find_cfg_file && _gnarly_lookup "$2"
+            ;;
+        --run-definition)
+            _gnarly_find_cfg_file
+            _GNARLY_RUNNING="|$GNARLY_CFG_FILE:$3|"
+            [ "${BASH_VERSINFO[0]}" -ge 4 ] || _gnarly_define_commands
+            _gnarly_run "$2" "${@:3}"
+            ;;
+        *)
+            gnarly "$@"
+            ;;
+    esac
+fi

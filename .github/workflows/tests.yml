@@ -34,6 +34,10 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install bash
 
+      - name: Install zsh (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq zsh
+
       # Homebrew's yq, and the yq preinstalled on GitHub's Linux runners, is
       # mikefarah/yq. On Linux the other one comes from apt, as on WSL.
       - name: Install yq
@@ -41,7 +45,7 @@ jobs:
           case "$RUNNER_OS ${{ matrix.yq }}" in
             "macOS mikefarah/yq") brew install yq ;;
             "macOS kislyuk/yq") brew uninstall --ignore-dependencies yq || true; brew install python-yq ;;
-            "Linux kislyuk/yq") sudo apt-get update -q && sudo apt-get install -yq yq ;;
+            "Linux kislyuk/yq") sudo apt-get install -yq yq ;;
           esac
 
       - name: Check that the intended yq is the one in use
@@ -50,11 +54,26 @@ jobs:
           if yq --version | grep -q mikefarah; then found=mikefarah/yq; else found=kislyuk/yq; fi
           [ "$found" = "${{ matrix.yq }}" ]
 
-      - name: Show the bash version
-        run: bash --version | head -n 1
+      - name: Show the shell versions
+        run: |
+          bash --version | head -n 1
+          zsh --version
 
       - name: Run tests
         run: bash test/run_tests.sh
+
+      # What a Mac has without Homebrew's bash: zsh as the shell, and bash 3.2
+      # to run the commands
+      - name: Run the zsh and installer tests with bash 3.2 (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/bash3"
+          ln -s /bin/bash "$RUNNER_TEMP/bash3/bash"
+          export PATH="$RUNNER_TEMP/bash3:$PATH"
+          bash --version | head -n 1
+          cd test
+          bash test_gnarly_zsh.sh
+          bash test_install.sh
 
   shellcheck:
     runs-on: ubuntu-latest
