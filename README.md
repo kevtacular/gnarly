@@ -1,8 +1,39 @@
 # GNARLY - A Gnarlier Alias
 
+## Requirements
+
+### A shell: zsh, or bash 4 or later
+
+On macOS, use zsh. It's the default shell there, and it needs no changes.
+
+The bash that macOS comes with is version 3.2. It has no hook for commands that
+are not found, so there you can't run a gnarly command by typing just its name,
+only with [`gnarly run <command>`](#running-a-command-by-name). To use bash on
+macOS, install a newer one with `brew install bash`, set your terminal to start
+it, and make sure that your `.bash_profile` loads `.bashrc`, which is where the
+installer adds gnarly.
+
+In zsh, gnarly runs your commands in bash, so that a shared `.gnarly.yml` file
+does the same thing for everyone. Any bash from version 3.2 will do for that,
+including the one that macOS comes with.
+
+### yq
+
+`yq` must be on the `$PATH` before you install gnarly. Two different tools have
+that name, and gnarly works with either:
+
+| Tool                                                | Usually installed with                                   |
+| --------------------------------------------------- | -------------------------------------------------------- |
+| [mikefarah/yq](https://github.com/mikefarah/yq)     | `brew install yq`, `snap install yq` or a GitHub release |
+| [kislyuk/yq](https://github.com/kislyuk/yq)         | `apt install yq` (Ubuntu, Debian) or `pip install yq`    |
+
+For mikefarah/yq, use version 4.16 or later. The kislyuk one also needs
+[jq](https://jqlang.org), which `apt` installs with it.
+
 ## Installation
 
-To install gnarly, you can use the `install.sh` script.
+Once you have what's listed under [Requirements](#requirements), use the
+`install.sh` script to install gnarly.
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/kevtacular/gnarly/master/scripts/install.sh | bash
@@ -16,24 +47,6 @@ Run the same command again to update to the latest release.
 
 Gnarly is similar to the aliases commonly used in shells such as bash, but the
 alias definitions are stored in YAML files.
-
-Gnarly works in bash 4 or later and in zsh.
-
-In zsh, gnarly runs your commands in bash, so that a shared `.gnarly.yml` file
-does the same thing for everyone. The bash 3.2 that macOS comes with is enough
-for that, but it can't be the shell that you type in, because it has no hook for
-commands that are not found. Use zsh there, or a newer bash from Homebrew.
-
-Gnarly requires `yq` to be installed and on the `$PATH`. Two
-different tools have that name, and it works with either:
-
-| Tool                                                | Usually installed with                                   |
-| --------------------------------------------------- | -------------------------------------------------------- |
-| [mikefarah/yq](https://github.com/mikefarah/yq)     | `brew install yq`, `snap install yq` or a GitHub release |
-| [kislyuk/yq](https://github.com/kislyuk/yq)         | `apt install yq` (Ubuntu, Debian) or `pip install yq`    |
-
-For mikefarah/yq, use version 4.16 or later. The kislyuk one also needs
-[jq](https://jqlang.org), which `apt` installs with it.
 
 Gnarly works by defining a shell _hook_ that gets called whenever a command is
 not found. For example, if you try to execute this command in your shell,
