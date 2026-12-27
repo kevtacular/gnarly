@@ -14,12 +14,18 @@ if [ ! -f "VERSION" ]; then
     exit 1
 fi
 
-# Remind user to run tests first
-read -p "Have you run all tests and confirmed they pass? (y/n): " yn
-case $yn in
-    [Yy]* ) ;;
-    * ) echo "Aborting release. Please run tests first."; exit 1;;
-esac
+# Release only what is committed, so that the tests below run on the same files
+changes=$(git status --porcelain)
+if [ -n "$changes" ]; then
+    echo "Error: There are uncommitted changes. Commit or stash them first:"
+    echo "$changes"
+    exit 1
+fi
+
+if ! test/run_tests.sh; then
+    echo "Error: The tests failed. Aborting release."
+    exit 1
+fi
 
 # Get the version from the user
 current_version=$(cat VERSION)

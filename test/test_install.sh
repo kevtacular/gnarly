@@ -28,6 +28,7 @@ count_in() {
 test_install_for_bash() {
     result=$(install_as /bin/bash)
     assertContains "$result" "installed successfully"
+    assertContains "$result" "gnarly allow"
     assertTrue "[ -f home/.gnarly/gnarly.sh ]"
     assertTrue "[ -f home/.gnarly/VERSION ]"
     assertEquals 1 "$(count_in home/.bashrc)"
