@@ -64,7 +64,7 @@ jobs:
 
       # What a Mac has without Homebrew's bash: zsh as the shell, and bash 3.2
       # to run the commands
-      - name: Run the zsh and installer tests with bash 3.2 (macOS)
+      - name: Run the tests that apply to it with bash 3.2 (macOS)
         if: runner.os == 'macOS'
         run: |
           mkdir "$RUNNER_TEMP/bash3"
@@ -72,6 +72,7 @@ jobs:
           export PATH="$RUNNER_TEMP/bash3:$PATH"
           bash --version | head -n 1
           cd test
+          bash test_gnarly_run.sh
           bash test_gnarly_zsh.sh
           bash test_install.sh
 

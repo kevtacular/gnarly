@@ -278,6 +278,19 @@ _gnarly_run() {
     eval "$_gnarly_script"
 }
 
+# Start a command, with the same parameters as _gnarly_run, and note that it's
+# running, so that it can't call itself forever.
+_gnarly_start() {
+    _GNARLY_RUNNING+="|$GNARLY_CFG_FILE:$2|"
+    [ "${BASH_VERSINFO[0]}" -ge 4 ] || _gnarly_define_commands
+    _gnarly_run "$@"
+}
+
+# Is the named command of the active config file already running?
+_gnarly_is_running() {
+    [[ "${_GNARLY_RUNNING-}" == *"|$GNARLY_CFG_FILE:$1|"* ]]
+}
+
 # If the shell already had a command-not-found handler, such as the one on
 # Ubuntu that suggests packages, keep it for the commands that aren't gnarly's.
 if declare -F command_not_found_handle >/dev/null &&
@@ -305,10 +318,9 @@ command_not_found_handle() {
     # A command that is already running is not looked up again, so that
     # "deploy: deploy --prod" fails instead of calling itself forever
     if _gnarly_find_cfg_file &&
-        [[ "${_GNARLY_RUNNING-}" != *"|$GNARLY_CFG_FILE:$1|"* ]] &&
+        ! _gnarly_is_running "$1" &&
         _gnarly_definition=$(_gnarly_lookup "$1"); then
-        _GNARLY_RUNNING+="|$GNARLY_CFG_FILE:$1|"
-        _gnarly_run "$_gnarly_definition" "$@"
+        _gnarly_start "$_gnarly_definition" "$@"
     else
         command_not_found_fallback "$@"
     fi
@@ -322,10 +334,30 @@ _gnarly_verbose() {
     fi
     
     _gnarly_yq \
-        '.commands | to_entries() | .[] | ((select(.value.script == null) | .key + ": " + (.value | split("\n") | .[0])), (select(.value.script != null) | .key + ": [script]"))' \
+        '.commands | to_entries() | .[] | ((select(.value.script == null) | .key + ": " + (.value | split("\n") | .[0])), (select(.value.script != null) | .key + ": " + ((.value.description // "[script]") | split("\n") | .[0])))' \
         '(.commands // {}) | to_entries[] | .key + ": " +
-            (if (.value | type) == "object" then "[script]" else (.value | tostring | split("\n")[0]) end)' |
+            ((.value | if type == "object" then .description // "[script]" else . end) | tostring | split("\n")[0])' |
         sort
+}
+
+# Run a command by name, without relying on the command-not-found hook
+_gnarly_run_by_name() {
+    if [ ! -f "$GNARLY_CFG_FILE" ]; then
+        _gerror "No gnarly configuration found"
+        return $E_COMMAND_NOT_FOUND
+    fi
+
+    if _gnarly_is_running "$1"; then
+        _gerror "Command '$1' can't call itself"
+        return $E_COMMAND_NOT_FOUND
+    fi
+
+    local _gnarly_definition
+    _gnarly_definition=$(_gnarly_lookup "$1") || {
+        _gerror "Command not found: $1"
+        return $E_COMMAND_NOT_FOUND
+    }
+    _gnarly_start "$_gnarly_definition" "$@"
 }
 
 # Initialize a new gnarly configuration
@@ -345,10 +377,11 @@ _gnarly_init() {
 #    commands:
 #      gecho: echo "gecko"
 #
-# 2. Command with script and optional arguments
+# 2. Command with script and optional description and arguments
 #
 #    commands:
 #      showfs:
+#        description: Show the file system that a file is on
 #        args:
 #          - G_FILE
 #        script: |
@@ -406,6 +439,9 @@ Options:
 Commands:
   init            Initialize the current directory with a .gnarly.yml file
   show <command>  Show the definition of a specific gnarly command
+  run <command> [arguments]
+                  Run a gnarly command. Use this in scripts, and for a command
+                  that has the same name as a program
 
 If no command or option is provided, gnarly will list all available commands.
 
@@ -413,6 +449,7 @@ Examples:
   gnarly
   gnarly init
   gnarly show mycommand
+  gnarly run mycommand argument
   gnarly -v
   gnarly --version
   gnarly -h
@@ -443,6 +480,15 @@ gnarly() {
             fi
             _gnarly_show "$2"
             ;;
+        run)
+            if [ $# -lt 2 ]; then
+                _gerror "Usage: gnarly run <command> [arguments]"
+                return $E_INVALID_ARGS
+            fi
+            shift
+            # A subshell, as with the hook, so that nothing changes the user's shell
+            ( _gnarly_run_by_name "$@" )
+            ;;
         -h|--help)
             _gnarly_help
             ;;
@@ -455,7 +501,7 @@ gnarly() {
             fi
             ;;
         *)
-            _gerror "Usage: gnarly [init | show <command> | --verbose | --version | --help]"
+            _gerror "Usage: gnarly [init | show <command> | run <command> | --verbose | --version | --help]"
             return $E_INVALID_ARGS
     esac
 }
@@ -480,9 +526,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
             ;;
         --run-definition)
             _gnarly_find_cfg_file
-            _GNARLY_RUNNING="|$GNARLY_CFG_FILE:$3|"
-            [ "${BASH_VERSINFO[0]}" -ge 4 ] || _gnarly_define_commands
-            _gnarly_run "$2" "${@:3}"
+            _gnarly_start "$2" "${@:3}"
             ;;
         *)
             gnarly "$@"
