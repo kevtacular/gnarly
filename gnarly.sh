@@ -15,7 +15,9 @@ fi
 
 # Fixed Settings - do not override these outside of gnarly.sh
 if [ -z "${GNARLY_HOME+x}" ]; then
-    GNARLY_HOME=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+    # realpath follows a symlinked gnarly.sh. macOS versions before 13 don't have it.
+    GNARLY_HOME=$(realpath "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")
+    GNARLY_HOME=$(cd -P "$(dirname "$GNARLY_HOME")" && pwd)
     readonly GNARLY_HOME
 fi
 
@@ -75,6 +77,8 @@ _gnarly_check_yq() {
 # $1 is the query for the first, and $2 is the same query for the second.
 # The file is piped in because the snap package can't open hidden files itself.
 _gnarly_yq() {
+    _gnarly_check_yq || return $?
+
     local yq_version
     yq_version=$(yq --version 2>&1)
     _gdebug "yq version: $yq_version"
@@ -121,20 +125,55 @@ _gnarly_lookup() {
     esac
 }
 
+# Expand a leading ~ and any $VAR or ${VAR} in a GNARLY_PATH entry. They are
+# still there if the value was quoted when it was set.
+_gnarly_expand_path() {
+    local rest=$1
+    local expanded=""
+    local name
+    local variable='\$\{?([a-zA-Z_][a-zA-Z0-9_]*)\}?'
+
+    # shellcheck disable=SC2088  # these are meant to match a literal ~
+    case "$rest" in
+        "~" | "~/"*) rest=$HOME${rest#\~} ;;
+    esac
+
+    while [[ "$rest" =~ $variable ]]; do
+        name=${BASH_REMATCH[1]}
+        expanded+=${rest%%"${BASH_REMATCH[0]}"*}${!name}
+        rest=${rest#*"${BASH_REMATCH[0]}"}
+    done
+    printf '%s\n' "$expanded$rest"
+}
+
+# Print the full path of a directory with symlinks resolved. Fails if it
+# doesn't exist.
+_gnarly_real_dir() {
+    (CDPATH='' cd -P -- "$1" 2>/dev/null && pwd)
+}
+
 # Find the nearest gnarly config file by traversing up the directory tree
 _gnarly_find_cfg_file() {
-    local dir
-    dir=$(realpath "$PWD")
+    GNARLY_CFG_FILE=""
+    GNARLY_CFG_DIR=""
 
+    local entry
+    local entries
+    local allowed=()
+    IFS=':' read -ra entries <<< "$GNARLY_PATH"
+    for entry in "${entries[@]}"; do
+        [ -n "$entry" ] || continue
+        entry=$(_gnarly_real_dir "$(_gnarly_expand_path "$entry")") || continue
+        allowed+=("$entry")
+    done
+
+    local dir
+    dir=$(_gnarly_real_dir .)
     while [ -n "$dir" ]; do
         local in_gnarly_path=0
-        local path
-        local paths
-        IFS=':' read -ra paths <<< "$GNARLY_PATH"
-        for path in "${paths[@]}"; do
-            # expand path using eval to allow for ~ and env vars that are not yet expanded
-            path=$(eval echo "$path")
-            if [[ "$dir" == "$path"* ]]; then
+        for entry in "${allowed[@]}"; do
+            # Compare whole directory names, so that /home/me doesn't allow /home/me2
+            if [[ "$dir/" == "${entry%/}/"* ]]; then
                 in_gnarly_path=1
                 break
             fi
@@ -155,94 +194,75 @@ _gnarly_find_cfg_file() {
         dir=${dir%/*}
     done
 
-    GNARLY_CFG_FILE=""
-    GNARLY_CFG_DIR=""
+    _gdebug "No gnarly configuration found"
     return $E_CONFIG_NOT_FOUND
 }
 
-# Assign command arguments to the names listed in the config
-_gnarly_validate_args() {
-    local cmd=$1
-    local names
-    IFS=',' read -ra names <<< "$2"
-    shift 2
-    
-    local arg
-    for arg in "${names[@]}"; do
-        if ! [[ "$arg" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
-            _gerror "Invalid argument name '$arg' for command '$cmd'"
+# Run a command. $1 is its definition, as printed by _gnarly_lookup, $2 is its
+# name, and the rest are its arguments.
+#
+# Scripts see the variables of the function that runs them, and an argument can
+# have any name, so the variables here have names that a script won't use.
+_gnarly_run() {
+    local _gnarly_script=${1#*$'\n'}
+    local _gnarly_names
+    local _gnarly_i
+    IFS=',' read -ra _gnarly_names <<< "${1%%$'\n'*}"
+    shift
+
+    for (( _gnarly_i = 0; _gnarly_i < ${#_gnarly_names[@]}; _gnarly_i++ )); do
+        if ! [[ "${_gnarly_names[_gnarly_i]}" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
+            _gerror "Invalid argument name '${_gnarly_names[_gnarly_i]}' for command '$1'"
             return $E_INVALID_ARGS
         fi
         
-        if [ $# -eq 0 ]; then
-            _gerror "Missing required argument '$arg' for command '$cmd'"
+        if [ "$(( $# - 1 ))" -le "$_gnarly_i" ]; then
+            _gerror "Missing required argument '${_gnarly_names[_gnarly_i]}' for command '$1'"
             return $E_INVALID_ARGS
         fi
-        eval "$arg=$1"
-        _gdebug "Setting argument $arg=$1"
-        shift
+        _gdebug "Setting argument ${_gnarly_names[_gnarly_i]}=${*:_gnarly_i+2:1}"
+        printf -v "${_gnarly_names[_gnarly_i]}" '%s' "${@:_gnarly_i+2:1}"
     done
-    
-    return $E_SUCCESS
+    shift
+
+    # Scripts can use $1, $2 and "$@" as well as the names
+    _gdebug "Executing command: $_gnarly_script"
+    eval "$_gnarly_script"
 }
 
-# Execute a gnarly command
-_gnarly_command() {
-    local cmd=""
-    local gcommand=$1
-    shift
-    
-    _gnarly_find_cfg_file || {
-        _gdebug "No gnarly configuration found"
-        _gdebug "--- end handler ---"
-        return $E_CONFIG_NOT_FOUND
-    }
-    
-    local definition
-    definition=$(_gnarly_lookup "$gcommand") || return $E_COMMAND_NOT_FOUND
-    cmd=${definition#*$'\n'}
-    
-    # Validate arguments if present
-    _gnarly_validate_args "$gcommand" "${definition%%$'\n'*}" "$@" || return $?
-    
-    _gdebug "Executing command: $cmd"
-    eval "$cmd"
-}
+# If the shell already had a command-not-found handler, such as the one on
+# Ubuntu that suggests packages, keep it for the commands that aren't gnarly's.
+if declare -F command_not_found_handle >/dev/null &&
+    [[ "$(declare -f command_not_found_handle)" != *_gnarly_* ]]; then
+    eval "_gnarly_previous_handler() $(declare -f command_not_found_handle | tail -n +2)"
+fi
 
 # How gnarly handles commands that are not found in its configuration
 command_not_found_fallback() {
-    if [ -x "/usr/lib/command-not-found" ]; then
-        /usr/lib/command-not-found "$@"
+    if declare -F _gnarly_previous_handler >/dev/null; then
+        _gnarly_previous_handler "$@"
+    elif [ -x "/usr/lib/command-not-found" ]; then
+        /usr/lib/command-not-found -- "$1"
     else
-        echo "$1: command not found"
+        echo "$1: command not found" >&2
+        return $E_COMMAND_NOT_FOUND
     fi
 }
 
 # Command not found handler - this is gnarly's main entry point for handling commands that are not found by bash
+# (bash runs it in a subshell, so nothing here changes the user's shell)
 command_not_found_handle() {
-    local status
-    _gdebug "--- begin handler ---"
+    local _gnarly_definition
     
-    # Prevent infinite recursion
-    if (( ! IN_CNFH++ )); then
-        _gnarly_check_yq || {
-            status=$E_YQ_NOT_FOUND
-            _gdebug "--- end handler ---"
-            return $status
-        }
-        _gnarly_command "$@"
-        status=$?
-        if [ "$status" -eq "$E_CONFIG_NOT_FOUND" ] || [ "$status" -eq "$E_COMMAND_NOT_FOUND" ]; then
-            command_not_found_fallback "$@"
-        fi
-        (( IN_CNFH-- ))
-        _gdebug "--- end handler ---"
-        return $status
+    # A command that is already running is not looked up again, so that
+    # "deploy: deploy --prod" fails instead of calling itself forever
+    if _gnarly_find_cfg_file &&
+        [[ "${_GNARLY_RUNNING-}" != *"|$GNARLY_CFG_FILE:$1|"* ]] &&
+        _gnarly_definition=$(_gnarly_lookup "$1"); then
+        _GNARLY_RUNNING+="|$GNARLY_CFG_FILE:$1|"
+        _gnarly_run "$_gnarly_definition" "$@"
     else
-        (( IN_CNFH-- ))
-        status=$E_COMMAND_NOT_FOUND
-        _gdebug "--- end handler ---"
-        return $status
+        command_not_found_fallback "$@"
     fi
 }
 

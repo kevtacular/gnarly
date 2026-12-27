@@ -58,4 +58,54 @@ test_in_parent_dir() {
     _do_path_test no
 }
 
+# Test that /path/to/dir does not allow /path/to/dir2
+test_similar_dir_name() {
+    mkdir allowed allowed2
+    export GNARLY_PATH="$PWD/allowed"
+    cd allowed2 || exit 1
+    _do_path_test no
+    cd ../allowed || exit 1
+    _do_path_test yes
+}
+
+# Test that an empty entry does not allow every directory
+test_empty_entry() {
+    export GNARLY_PATH="/nonexistent/path:"
+    _do_path_test no
+}
+
+# Test that ~ and variables are expanded, even in a value that was quoted
+# shellcheck disable=SC2034,SC2088
+test_unexpanded_values() {
+    local MY_DIR=$PWD
+    local HOME=$PWD
+    local entry
+    mkdir projects
+    cd projects || exit 1
+    for entry in '~' '~/projects' '$HOME' '$HOME/projects' '${MY_DIR}/projects' '$MY_DIR/projects/'; do
+        export GNARLY_PATH="$entry"
+        _do_path_test yes
+    done
+}
+
+# Test paths with characters that are special to the shell
+test_special_characters() {
+    mkdir "Program Files (x86)" 'a$(touch oops)'
+    export GNARLY_PATH="$PWD/Program Files (x86):$PWD/a\$(touch oops)"
+    cd "Program Files (x86)" || exit 1
+    _do_path_test yes
+    cd '../a$(touch oops)' || exit 1
+    _do_path_test yes
+    assertEquals "Should not run commands in GNARLY_PATH" "" "$(find "$TEST_DIR" -name oops)"
+}
+
+# Test that a symlink to a directory allows that directory
+test_symlink() {
+    mkdir real
+    ln -s real link
+    export GNARLY_PATH="$PWD/link"
+    cd real || exit 1
+    _do_path_test yes
+}
+
 source $SHUNIT_HOME/shunit2

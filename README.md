@@ -88,6 +88,43 @@ Model name:                           Intel(R) Core(TM) i9-14900KF
 [... Etc. ...]
 ```
 
+## Arguments
+
+A command can name its arguments. Each one is required, and the script reads it
+as a variable:
+
+```yaml
+commands:
+  greet:
+    args:
+      - G_NAME
+    script: |
+      echo "Hello, $G_NAME!"
+```
+
+```bash
+$ greet "Ada Lovelace"
+Hello, Ada Lovelace!
+```
+
+Every command can also use `$1`, `$2` and `"$@"`, as in a function:
+
+```yaml
+commands:
+  gst: git status "$@"
+```
+
+## What Commands Can and Can't Do
+
+- Commands run in a subshell, so `cd`, `export` and similar commands have no
+  effect on the shell that you type in.
+- gnarly runs only when the shell finds no alias, function, builtin or program
+  with that name. A command named `test` never reaches gnarly.
+- A command can call other gnarly commands, but not itself.
+- Names that gnarly doesn't know go to the command-not-found handler that your
+  shell had before `gnarly.sh` was sourced, such as the one on Ubuntu that
+  suggests packages.
+
 ## Config File Search Path
 
 As described in the Overview, the commands exutable by `gnarly` are defined in
@@ -145,6 +182,8 @@ be overridden from outside of `gnarly.sh` if desired.
 | `GNARLY_DEBUG`       | Enables gnarly debug logging (`0` = off; any other value = on)                                | `0`           |
 | `GNARLY_FILENAME`    | Name of the gnarly config file                                                                | `.gnarly.yml` |
 | `GNARLY_PATH`        | A colon (:) separated list of allowed gnarly config file search paths                         | `$HOME`       |
+
+Each `GNARLY_PATH` entry allows that directory and everything under it.
 
 ### Fixed Settings
 
