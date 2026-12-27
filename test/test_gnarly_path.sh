@@ -11,7 +11,7 @@ _do_path_test() {
 
     mkdir subdir
     pushd subdir > /dev/null || exit 1
-    _gnarly_find_cfg_file
+    _gnarly_find_cfg_files
 
     if [ "$expect_to_find" = "yes" ]; then
         assertEquals "Expected GNARLY_CFG_FILE to be found." "$gfile" "$GNARLY_CFG_FILE"

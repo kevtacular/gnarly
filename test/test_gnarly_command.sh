@@ -133,5 +133,21 @@ test_needs_approval() {
     assertTrue "[ -e ran ]"
 }
 
+test_command_of_parent_directory() {
+    mkdir sub
+    printf 'commands:\n  g-parent: echo parent\n  g-both: echo parent "$@"\n' > .gnarly.yml
+    printf 'commands:\n  g-both: echo sub; g-both x\n' > sub/.gnarly.yml
+    cd sub || exit 1
+    gnarly allow .. > /dev/null
+    assertEquals "parent" "$(g-parent)"
+
+    result=$(g-both 2>&1)
+    assertEquals 126 $?
+    assertContains "$result" "you haven't allowed $PWD/.gnarly.yml"
+
+    gnarly allow > /dev/null
+    assertEquals $'sub\nparent x' "$(g-both)"
+}
+
 # Load and run the tests
 source "$SHUNIT_HOME/shunit2"
