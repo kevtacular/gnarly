@@ -24,6 +24,7 @@ commands:
       echo -e "\n=== Distribution Info ==="
       cat /etc/os-release | grep -E "^(NAME|VERSION)="
 EOF
+    gnarly allow > /dev/null
 }
 
 create_gnarly_file_level1() {

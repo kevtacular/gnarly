@@ -94,6 +94,10 @@ if [ -z "${E_CONFIG_UNREADABLE+x}" ]; then
     readonly E_CONFIG_UNREADABLE=4
 fi
 
+if [ -z "${E_NOT_ALLOWED+x}" ]; then
+    readonly E_NOT_ALLOWED=126
+fi
+
 # Debug logging
 _gdebug() {
     if [ "$GNARLY_DEBUG" != 0 ]; then
@@ -246,6 +250,57 @@ _gnarly_find_cfg_file() {
     return $E_CONFIG_NOT_FOUND
 }
 
+# Where the approved copy of the active config file is kept. Comparing the file
+# with a copy shows whether it has changed, and lets the user see how.
+_gnarly_allowed_copy() {
+    printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/gnarly/allowed$GNARLY_CFG_FILE"
+}
+
+# Did the user approve the active config file, as it is now? If not, say how to.
+_gnarly_check_allowed() {
+    local copy
+    copy=$(_gnarly_allowed_copy)
+
+    # Only shell builtins here, because a missing program would call the hook again
+    if [ ! -f "$copy" ]; then
+        _gerror "'$1' was not run, because you haven't allowed $GNARLY_CFG_FILE"
+        _gerror "Read that file first. If you trust it, run: gnarly allow"
+        return $E_NOT_ALLOWED
+    elif [ "$(< "$copy")" != "$(< "$GNARLY_CFG_FILE")" ]; then
+        _gerror "'$1' was not run, because $GNARLY_CFG_FILE has changed since you allowed it"
+        _gerror "To see the changes, run: $(printf 'diff %q %q' "$copy" "$GNARLY_CFG_FILE")"
+        _gerror "If you trust them, run: gnarly allow"
+        return $E_NOT_ALLOWED
+    fi
+}
+
+# Approve the active config file as it is now
+_gnarly_allow() {
+    if [ ! -f "$GNARLY_CFG_FILE" ]; then
+        _gerror "No gnarly configuration found"
+        return $E_CONFIG_NOT_FOUND
+    fi
+
+    local copy
+    copy=$(_gnarly_allowed_copy)
+    if ! (umask 077 && mkdir -p "${copy%/*}" && cat "$GNARLY_CFG_FILE" > "$copy"); then
+        _gerror "Could not write $copy"
+        return $E_INVALID_ARGS
+    fi
+    echo "Allowed $GNARLY_CFG_FILE"
+}
+
+# Take back the approval of the active config file
+_gnarly_deny() {
+    if [ ! -f "$GNARLY_CFG_FILE" ]; then
+        _gerror "No gnarly configuration found"
+        return $E_CONFIG_NOT_FOUND
+    fi
+
+    rm -f "$(_gnarly_allowed_copy)" || return $E_INVALID_ARGS
+    echo "No longer allowed: $GNARLY_CFG_FILE"
+}
+
 # Run a command. $1 is its definition, as printed by _gnarly_lookup, $2 is its
 # name, and the rest are its arguments.
 #
@@ -278,9 +333,11 @@ _gnarly_run() {
     eval "$_gnarly_script"
 }
 
-# Start a command, with the same parameters as _gnarly_run, and note that it's
-# running, so that it can't call itself forever.
+# Start a command, with the same parameters as _gnarly_run, if the user allowed
+# its config file. Every command starts here. Also note that it's running, so
+# that it can't call itself forever.
 _gnarly_start() {
+    _gnarly_check_allowed "$2" || return $?
     _GNARLY_RUNNING+="|$GNARLY_CFG_FILE:$2|"
     [ "${BASH_VERSINFO[0]}" -ge 4 ] || _gnarly_define_commands
     _gnarly_run "$@"
@@ -392,6 +449,11 @@ _gnarly_init() {
 commands:
   gecho: echo "gecko"
 EOF
+
+    # The user made this file, so it needs no approval until it changes
+    if _gnarly_find_cfg_file && [ "$GNARLY_CFG_FILE" -ef "$GNARLY_FILENAME" ]; then
+        _gnarly_allow > /dev/null
+    fi
 }
 
 # Show command definition
@@ -442,6 +504,9 @@ Commands:
   run <command> [arguments]
                   Run a gnarly command. Use this in scripts, and for a command
                   that has the same name as a program
+  allow           Let gnarly run the commands in the current .gnarly.yml file.
+                  Needed once for each file, and again when the file changes
+  deny            Take that back
 
 If no command or option is provided, gnarly will list all available commands.
 
@@ -489,6 +554,12 @@ gnarly() {
             # A subshell, as with the hook, so that nothing changes the user's shell
             ( _gnarly_run_by_name "$@" )
             ;;
+        allow)
+            _gnarly_allow
+            ;;
+        deny)
+            _gnarly_deny
+            ;;
         -h|--help)
             _gnarly_help
             ;;
@@ -501,7 +572,7 @@ gnarly() {
             fi
             ;;
         *)
-            _gerror "Usage: gnarly [init | show <command> | run <command> | --verbose | --version | --help]"
+            _gerror "Usage: gnarly [init | show <command> | run <command> | allow | deny | --verbose | --version | --help]"
             return $E_INVALID_ARGS
     esac
 }

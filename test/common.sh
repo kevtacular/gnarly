@@ -30,6 +30,9 @@ fi
 TEST_DIR=$(cd "$(mktemp -d)" && pwd -P)
 GNARLY_PATH=$TEST_DIR
 
+# Keep what the tests allow out of the user's own home directory
+export XDG_DATA_HOME=$TEST_DIR/.data
+
 # Source the gnarly script
 source "$TEST_ROOT/../gnarly.sh"
 
