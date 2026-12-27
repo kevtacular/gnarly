@@ -1,5 +1,8 @@
 # GNARLY - A Gnarlier Alias
 
+Gnarly lets you define commands for a project in a `.gnarly.yml` file, and run
+them by typing their names anywhere in that project.
+
 ## Requirements
 
 ### A shell: zsh, or bash 4 or later
@@ -67,9 +70,12 @@ commands:
 Now, when the shell can't find a `gecho` executable, it calls the gnarly
 hook (a function named `command_not_found_handle()` in bash and
 `command_not_found_handler()` in zsh), which finds this command
-in the `.gnarly.yml` file and executes the corresponding command:
+in the `.gnarly.yml` file and executes the corresponding command. The first
+time, you need to [allow the file](#allowing-a-config-file):
 
 ```bash
+$ gnarly allow
+Allowed /home/ada/myproj/.gnarly.yml
 $ gecho
 gecko
 ```
@@ -308,7 +314,7 @@ are not designed to be overridden outside of `gnarly.sh`.
 
 Note that the `$GNARLY_HOME` variable must point to the location of the sourced `gnarly.sh` file. It is therefore
 determined at the time of sourcing and is not intended to be specified outside of `gnarly.sh`. In this respect, it
-is is unlike other `*_HOME` environment variables with which you may be familiar.
+is unlike other `*_HOME` environment variables with which you may be familiar.
 
 | Name                 | Description                                                                                   | Value                                          |
 | -------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------- |
@@ -324,6 +330,21 @@ reference within command definitions inside of a `.gnarly.yml` file.
 | `GNARLY_CFG_DIR`     | Full path to the directory that holds the config file that defines the running command      |
 | `GNARLY_CFG_FILE`    | Full path to the config file that defines the running command                               |
 
+## Uninstalling
+
+1. Remove the block that starts with `Gnarly configuration` from your `.bashrc`,
+   your `.zshrc`, or both.
+2. Remove the program, and its copies of the files that you allowed. If you set
+   `XDG_DATA_HOME`, the copies are in `$XDG_DATA_HOME/gnarly` instead.
+
+   ```bash
+   rm -rf ~/.gnarly ~/.local/share/gnarly
+   ```
+
+3. Open a new terminal session.
+
+This leaves the `.gnarly.yml` files in your projects alone.
+
 ## Running the tests
 
 The tests use [shunit2](https://github.com/kward/shunit2). Install it with your package manager
@@ -333,7 +354,8 @@ The tests use [shunit2](https://github.com/kward/shunit2). Install it with your 
 curl -fsSL https://github.com/kward/shunit2/archive/refs/tags/v2.1.8.tar.gz | tar xz -C test
 ```
 
-Then run all of the test suites:
+Then run all of the test suites. They need bash 4 or later, so on macOS, run
+`brew install bash` first:
 
 ```bash
 test/run_tests.sh

@@ -101,6 +101,10 @@ install_gnarly() {
     echo "Please open a new terminal or run the following command to start using gnarly:"
     echo "  source ${startup_files[0]}"
     echo
+    echo "gnarly runs the commands in a .gnarly.yml file only after you allow that file."
+    echo "Run this once in each project, also if you used an older version there:"
+    echo "  gnarly allow"
+    echo
     echo "Be sure to set the GNARLY_PATH environment variable to include all paths"
     echo "under which you want gnarly to search for .gnarly.yml config files."
     echo
