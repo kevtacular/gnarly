@@ -159,3 +159,20 @@ reference within command definitions inside of a `.gnarly.yml` file.
 | -------------------- | ------------------------------------------------------------------------------------------- |
 | `GNARLY_CFG_DIR`     | Full path to the directory that holds the in-effect gnarly config file                      |
 | `GNARLY_CFG_FILE`    | Full path to the gnarly config file in effect                                               |
+
+## Running the tests
+
+The tests use [shunit2](https://github.com/kward/shunit2). Install it with your package manager
+(`apt install shunit2` or `brew install shunit2`), or unpack a copy into the `test` directory:
+
+```bash
+curl -fsSL https://github.com/kward/shunit2/archive/refs/tags/v2.1.8.tar.gz | tar xz -C test
+```
+
+Then run all of the test suites:
+
+```bash
+test/run_tests.sh
+```
+
+The same tests run on Linux and macOS for every pull request.

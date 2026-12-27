@@ -88,7 +88,7 @@ test_version() {
 test_level1() {
     create_gnarly_file_root
     create_gnarly_file_level1
-    pushd level1 > /dev/null
+    pushd level1 > /dev/null || exit 1
 
     expected=$'cpuinfo'
     result=$(gnarly)
@@ -99,7 +99,7 @@ test_level2() {
     create_gnarly_file_root
     create_gnarly_file_level1
     create_gnarly_file_level2
-    pushd level1/level2 > /dev/null
+    pushd level1/level2 > /dev/null || exit 1
 
     expected=$'meminfo'
     result=$(gnarly)
@@ -111,7 +111,7 @@ test_level3() {
     create_gnarly_file_level1
     create_gnarly_file_level2
     create_gnarly_file_level3
-    pushd level1/level2/level3 > /dev/null
+    pushd level1/level2/level3 > /dev/null || exit 1
 
     expected=$'diskinfo\ndistroinfo\nkerninfo\nmeminfo'
     result=$(gnarly)

@@ -6,11 +6,11 @@ source common.sh
 _do_path_test() {
     local expect_to_find="$1"
     
-    gfile=$(realpath ".gnarly.yml")
+    gfile=$PWD/.gnarly.yml
     touch "$gfile"
 
     mkdir subdir
-    pushd subdir > /dev/null
+    pushd subdir > /dev/null || exit 1
     _gnarly_find_cfg_file
 
     if [ "$expect_to_find" = "yes" ]; then
@@ -21,7 +21,7 @@ _do_path_test() {
         assertEquals "Expected GNARLY_CFG_DIR to be empty." "$GNARLY_CFG_DIR" ""
     fi
 
-    popd > /dev/null
+    popd > /dev/null || exit 1
 
     rmdir subdir
 }

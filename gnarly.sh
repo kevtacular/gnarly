@@ -15,7 +15,8 @@ fi
 
 # Fixed Settings - do not override these outside of gnarly.sh
 if [ -z "${GNARLY_HOME+x}" ]; then
-    readonly GNARLY_HOME=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+    GNARLY_HOME=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+    readonly GNARLY_HOME
 fi
 
 # Error codes
