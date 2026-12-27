@@ -131,8 +131,8 @@ _gnarly_check_yq() {
 _gnarly_yq() {
     _gnarly_check_yq || return $?
 
-    local yq_version
-    yq_version=$(yq --version 2>&1)
+    local yq_version=${_gnarly_yq_version-}
+    [ -n "$yq_version" ] || yq_version=$(yq --version 2>&1)
     _gdebug "yq version: $yq_version"
 
     case "$yq_version" in
@@ -204,50 +204,79 @@ _gnarly_real_dir() {
     (CDPATH='' cd -P -- "$1" 2>/dev/null && pwd)
 }
 
-# Find the nearest gnarly config file by traversing up the directory tree
-_gnarly_find_cfg_file() {
-    GNARLY_CFG_FILE=""
-    GNARLY_CFG_DIR=""
+# Make a config file the active one: the file that the functions below read, and
+# that scripts see in $GNARLY_CFG_FILE and $GNARLY_CFG_DIR
+_gnarly_use_file() {
+    GNARLY_CFG_FILE=$1
+    GNARLY_CFG_DIR=${1%/*}
+    _gdebug "GNARLY_CFG_DIR=$GNARLY_CFG_DIR"
+    _gdebug "GNARLY_CFG_FILE=$GNARLY_CFG_FILE"
+}
 
+# Does GNARLY_PATH allow config files in the directory $1? It must be a full path
+# with symlinks resolved.
+_gnarly_in_path() {
     local entry
     local entries
-    local allowed=()
     IFS=':' read -ra entries <<< "$GNARLY_PATH"
     for entry in "${entries[@]}"; do
         [ -n "$entry" ] || continue
         entry=$(_gnarly_real_dir "$(_gnarly_expand_path "$entry")") || continue
-        allowed+=("$entry")
+        # Compare whole directory names, so that /home/me doesn't allow /home/me2
+        [[ "$1/" == "${entry%/}/"* ]] && return $E_SUCCESS
     done
+    return $E_CONFIG_NOT_FOUND
+}
+
+# Find the config files in the current directory and its parents. Sets
+# _GNARLY_CFG_FILES, with the nearest file first, and makes that one active.
+_gnarly_find_cfg_files() {
+    _GNARLY_CFG_FILES=()
+    GNARLY_CFG_FILE=""
+    GNARLY_CFG_DIR=""
 
     local dir
     dir=$(_gnarly_real_dir .)
-    while [ -n "$dir" ]; do
-        local in_gnarly_path=0
-        for entry in "${allowed[@]}"; do
-            # Compare whole directory names, so that /home/me doesn't allow /home/me2
-            if [[ "$dir/" == "${entry%/}/"* ]]; then
-                in_gnarly_path=1
-                break
-            fi
-        done
-
-        if [ "$in_gnarly_path" -eq 0 ]; then
-            break
-        fi
-
-        local cfg_file="$dir/$GNARLY_FILENAME"
-        if [ -f "$cfg_file" ]; then
-            GNARLY_CFG_DIR=$dir
-            GNARLY_CFG_FILE=$cfg_file
-            _gdebug "GNARLY_CFG_DIR=$GNARLY_CFG_DIR"
-            _gdebug "GNARLY_CFG_FILE=$GNARLY_CFG_FILE"
-            return $E_SUCCESS
+    # When a directory is outside GNARLY_PATH, so are all of its parents
+    while [ -n "$dir" ] && _gnarly_in_path "$dir"; do
+        if [ -f "$dir/$GNARLY_FILENAME" ]; then
+            _GNARLY_CFG_FILES+=("$dir/$GNARLY_FILENAME")
         fi
         dir=${dir%/*}
     done
 
-    _gdebug "No gnarly configuration found"
-    return $E_CONFIG_NOT_FOUND
+    if [ "${#_GNARLY_CFG_FILES[@]}" -eq 0 ]; then
+        _gdebug "No gnarly configuration found"
+        return $E_CONFIG_NOT_FOUND
+    fi
+    _gnarly_use_file "${_GNARLY_CFG_FILES[0]}"
+}
+
+# Find the nearest config file that defines a command, and make it active. Puts
+# the definition in _gnarly_definition, which the caller declares.
+#
+# A command that is already running is skipped, so that it can't call itself
+# forever. If a file further up defines the same name, that one is used instead,
+# which lets a command extend the one that it overrides.
+_gnarly_locate() {
+    _gnarly_check_yq || return $?
+
+    # Ask only once, because kislyuk/yq is slow to start
+    local _gnarly_yq_version
+    _gnarly_yq_version=$(yq --version 2>&1)
+
+    local file
+    local status
+    for file in "${_GNARLY_CFG_FILES[@]}"; do
+        [[ "${_GNARLY_RUNNING-}" == *"|$file:$1|"* ]] && continue
+
+        _gnarly_use_file "$file"
+        status=0
+        _gnarly_definition=$(_gnarly_lookup "$1") || status=$?
+        # Stop at a file that can't be read too, since it may override the others
+        [ "$status" -eq "$E_COMMAND_NOT_FOUND" ] || return "$status"
+    done
+    return $E_COMMAND_NOT_FOUND
 }
 
 # Where the approved copy of the active config file is kept. Comparing the file
@@ -264,22 +293,47 @@ _gnarly_check_allowed() {
     # Only shell builtins here, because a missing program would call the hook again
     if [ ! -f "$copy" ]; then
         _gerror "'$1' was not run, because you haven't allowed $GNARLY_CFG_FILE"
-        _gerror "Read that file first. If you trust it, run: gnarly allow"
+        _gerror "Read that file first. If you trust it, run: $(printf 'gnarly allow %q' "$GNARLY_CFG_FILE")"
         return $E_NOT_ALLOWED
     elif [ "$(< "$copy")" != "$(< "$GNARLY_CFG_FILE")" ]; then
         _gerror "'$1' was not run, because $GNARLY_CFG_FILE has changed since you allowed it"
         _gerror "To see the changes, run: $(printf 'diff %q %q' "$copy" "$GNARLY_CFG_FILE")"
-        _gerror "If you trust them, run: gnarly allow"
+        _gerror "If you trust them, run: $(printf 'gnarly allow %q' "$GNARLY_CFG_FILE")"
         return $E_NOT_ALLOWED
     fi
 }
 
-# Approve the active config file as it is now
-_gnarly_allow() {
-    if [ ! -f "$GNARLY_CFG_FILE" ]; then
-        _gerror "No gnarly configuration found"
+# Make active the config file that the user named, or that is in the directory
+# they named. Without a name, the nearest file stays active.
+_gnarly_choose_file() {
+    if [ -z "${1-}" ]; then
+        if [ ! -f "$GNARLY_CFG_FILE" ]; then
+            _gerror "No gnarly configuration found"
+            return $E_CONFIG_NOT_FOUND
+        fi
+        return $E_SUCCESS
+    fi
+
+    local file=$1
+    [ -d "$file" ] && file=${file%/}/$GNARLY_FILENAME
+    if [ ! -f "$file" ]; then
+        _gerror "File not found: $file"
         return $E_CONFIG_NOT_FOUND
     fi
+
+    local dir=.
+    [[ "$file" == */* ]] && dir=${file%/*}/
+    dir=$(_gnarly_real_dir "$dir") || return $E_CONFIG_NOT_FOUND
+    if [ "${file##*/}" != "$GNARLY_FILENAME" ] || ! _gnarly_in_path "$dir"; then
+        _gerror "gnarly doesn't use $file. It uses files named $GNARLY_FILENAME in: $GNARLY_PATH"
+        return $E_INVALID_ARGS
+    fi
+    _gnarly_use_file "${dir%/}/$GNARLY_FILENAME"
+}
+
+# Approve a config file as it is now. $1 is the file, if not the nearest one.
+_gnarly_allow() {
+    _gnarly_choose_file "${1-}" || return $?
 
     local copy
     copy=$(_gnarly_allowed_copy)
@@ -290,12 +344,9 @@ _gnarly_allow() {
     echo "Allowed $GNARLY_CFG_FILE"
 }
 
-# Take back the approval of the active config file
+# Take back the approval of a config file. $1 is the file, if not the nearest one.
 _gnarly_deny() {
-    if [ ! -f "$GNARLY_CFG_FILE" ]; then
-        _gerror "No gnarly configuration found"
-        return $E_CONFIG_NOT_FOUND
-    fi
+    _gnarly_choose_file "${1-}" || return $?
 
     rm -f "$(_gnarly_allowed_copy)" || return $E_INVALID_ARGS
     echo "No longer allowed: $GNARLY_CFG_FILE"
@@ -334,18 +385,13 @@ _gnarly_run() {
 }
 
 # Start a command, with the same parameters as _gnarly_run, if the user allowed
-# its config file. Every command starts here. Also note that it's running, so
-# that it can't call itself forever.
+# the active config file, which defines it. Every command starts here. Also note
+# that it's running, for _gnarly_locate.
 _gnarly_start() {
     _gnarly_check_allowed "$2" || return $?
     _GNARLY_RUNNING+="|$GNARLY_CFG_FILE:$2|"
     [ "${BASH_VERSINFO[0]}" -ge 4 ] || _gnarly_define_commands
     _gnarly_run "$@"
-}
-
-# Is the named command of the active config file already running?
-_gnarly_is_running() {
-    [[ "${_GNARLY_RUNNING-}" == *"|$GNARLY_CFG_FILE:$1|"* ]]
 }
 
 # If the shell already had a command-not-found handler, such as the one on
@@ -372,29 +418,79 @@ command_not_found_fallback() {
 command_not_found_handle() {
     local _gnarly_definition
     
-    # A command that is already running is not looked up again, so that
-    # "deploy: deploy --prod" fails instead of calling itself forever
-    if _gnarly_find_cfg_file &&
-        ! _gnarly_is_running "$1" &&
-        _gnarly_definition=$(_gnarly_lookup "$1"); then
+    if _gnarly_find_cfg_files && _gnarly_locate "$1"; then
         _gnarly_start "$_gnarly_definition" "$@"
     else
         command_not_found_fallback "$@"
     fi
 }
 
-# List available commands
+# List the names of the available commands, or with --verbose, what they do.
+# Commands that a nearer file overrides are left out.
+_gnarly_list() {
+    _gnarly_check_yq || return $?
+    local _gnarly_yq_version
+    _gnarly_yq_version=$(yq --version 2>&1)
+
+    local tab=$'\t'
+    local result=$E_SUCCESS
+    local seen="|"
+    local file
+    local entries
+    local entry
+    local name
+    local lines
+    for file in "${_GNARLY_CFG_FILES[@]}"; do
+        _gnarly_use_file "$file"
+        # Each line has a name, and for --verbose also a tab and the first line of
+        # the description
+        entries=$(
+            if [ "${1-}" = "--verbose" ]; then
+                _gnarly_yq \
+                    '.commands // {} | to_entries() | .[] | ((select(.value.script == null) | .key + "'"$tab"'" + ([.value // ""] | join("") | split("\n") | .[0])), (select(.value.script != null) | .key + "'"$tab"'" + ((.value.description // "[script]") | split("\n") | .[0])))' \
+                    '(.commands // {}) | to_entries[] | .key + "'"$tab"'" +
+                        ((.value | if type == "object" then .description // "[script]" else . // "" end) | tostring | split("\n")[0] // "")'
+            else
+                _gnarly_yq '.commands // {} | to_entries() | .[] | .key' '(.commands // {}) | keys_unsorted[]'
+            fi
+        ) || {
+            result=$?
+            continue
+        }
+
+        lines=""
+        while IFS= read -r entry; do
+            name=${entry%%"$tab"*}
+            [[ -n "$name" && "$seen" != *"|$name|"* ]] || continue
+            if [ "${1-}" = "--verbose" ]; then
+                # Old versions of yq print all lines of a description, without a tab
+                [[ "$entry" == *"$tab"* ]] || continue
+                lines+="$name: ${entry#*"$tab"}"$'\n'
+            else
+                lines+="$name"$'\n'
+            fi
+            seen+="$name|"
+        done <<< "$entries"
+
+        if [ "${1-}" != "--verbose" ]; then
+            printf '%s' "$lines"
+        elif [ -n "$lines" ]; then
+            # Say where commands come from only when that isn't obvious
+            [ "${#_GNARLY_CFG_FILES[@]}" -eq 1 ] || echo "# $file"
+            printf '%s' "$lines" | sort
+        fi
+    done
+    return "$result"
+}
+
+# List available commands with what they do
 _gnarly_verbose() {
     if [ ! -f "$GNARLY_CFG_FILE" ]; then
         _gerror "No gnarly configuration found"
         return $E_CONFIG_NOT_FOUND
     fi
-    
-    _gnarly_yq \
-        '.commands | to_entries() | .[] | ((select(.value.script == null) | .key + ": " + (.value | split("\n") | .[0])), (select(.value.script != null) | .key + ": " + ((.value.description // "[script]") | split("\n") | .[0])))' \
-        '(.commands // {}) | to_entries[] | .key + ": " +
-            ((.value | if type == "object" then .description // "[script]" else . end) | tostring | split("\n")[0])' |
-        sort
+
+    _gnarly_list --verbose
 }
 
 # Run a command by name, without relying on the command-not-found hook
@@ -404,14 +500,13 @@ _gnarly_run_by_name() {
         return $E_COMMAND_NOT_FOUND
     fi
 
-    if _gnarly_is_running "$1"; then
-        _gerror "Command '$1' can't call itself"
-        return $E_COMMAND_NOT_FOUND
-    fi
-
     local _gnarly_definition
-    _gnarly_definition=$(_gnarly_lookup "$1") || {
-        _gerror "Command not found: $1"
+    _gnarly_locate "$1" || {
+        if [[ "${_GNARLY_RUNNING-}" == *":$1|"* ]]; then
+            _gerror "Command '$1' can't call itself"
+        else
+            _gerror "Command not found: $1"
+        fi
         return $E_COMMAND_NOT_FOUND
     }
     _gnarly_start "$_gnarly_definition" "$@"
@@ -451,7 +546,7 @@ commands:
 EOF
 
     # The user made this file, so it needs no approval until it changes
-    if _gnarly_find_cfg_file && [ "$GNARLY_CFG_FILE" -ef "$GNARLY_FILENAME" ]; then
+    if _gnarly_find_cfg_files && [ "$GNARLY_CFG_FILE" -ef "$GNARLY_FILENAME" ]; then
         _gnarly_allow > /dev/null
     fi
 }
@@ -466,7 +561,8 @@ _gnarly_show() {
         return $E_CONFIG_NOT_FOUND
     fi
     
-    _gnarly_lookup "$cmd" >/dev/null || {
+    local _gnarly_definition
+    _gnarly_locate "$cmd" || {
         local status=$?
         [ "$status" -eq "$E_COMMAND_NOT_FOUND" ] && _gerror "Command not found: $cmd"
         return "$status"
@@ -504,11 +600,15 @@ Commands:
   run <command> [arguments]
                   Run a gnarly command. Use this in scripts, and for a command
                   that has the same name as a program
-  allow           Let gnarly run the commands in the current .gnarly.yml file.
-                  Needed once for each file, and again when the file changes
-  deny            Take that back
+  allow [file]    Let gnarly run the commands in a .gnarly.yml file, or in the
+                  nearest one if you don't name a file. Needed once for each
+                  file, and again when the file changes
+  deny [file]     Take that back
 
 If no command or option is provided, gnarly will list all available commands.
+
+Commands come from the .gnarly.yml files in the current directory and all of its
+parents. If two files define the same command, the nearest file wins.
 
 Examples:
   gnarly
@@ -524,7 +624,7 @@ EOF
 
 # Main gnarly command
 gnarly() {
-    _gnarly_find_cfg_file
+    _gnarly_find_cfg_files
     
     case "$1" in
         --version)
@@ -555,24 +655,24 @@ gnarly() {
             ( _gnarly_run_by_name "$@" )
             ;;
         allow)
-            _gnarly_allow
+            _gnarly_allow "${2-}"
             ;;
         deny)
-            _gnarly_deny
+            _gnarly_deny "${2-}"
             ;;
         -h|--help)
             _gnarly_help
             ;;
         "")
             if [ -f "$GNARLY_CFG_FILE" ]; then
-                _gnarly_yq '.commands.* | key' '(.commands // {}) | keys_unsorted[]'
+                _gnarly_list
             else
                 _gerror "No gnarly commands found"
                 return $E_CONFIG_NOT_FOUND
             fi
             ;;
         *)
-            _gerror "Usage: gnarly [init | show <command> | run <command> | allow | deny | --verbose | --version | --help]"
+            _gerror "Usage: gnarly [init | show <command> | run <command> | allow [file] | deny [file] | --verbose | --version | --help]"
             return $E_INVALID_ARGS
     esac
 }
@@ -589,15 +689,17 @@ _gnarly_define_commands() {
 }
 
 # When this file is run instead of sourced, act as the "gnarly" command.
-# The first two options are for the zsh handler above.
+# The first two options are for the zsh handler above. The first one prints the
+# config file on a line of its own before the definition, for the second one.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     case "$1" in
         --lookup)
-            _gnarly_find_cfg_file && _gnarly_lookup "$2"
+            _gnarly_find_cfg_files && _gnarly_locate "$2" &&
+                printf '%s\n' "$GNARLY_CFG_FILE" "$_gnarly_definition"
             ;;
         --run-definition)
-            _gnarly_find_cfg_file
-            _gnarly_start "$2" "${@:3}"
+            _gnarly_use_file "${2%%$'\n'*}"
+            _gnarly_start "${2#*$'\n'}" "${@:3}"
             ;;
         *)
             gnarly "$@"

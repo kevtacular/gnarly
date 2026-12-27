@@ -144,8 +144,8 @@ a command.
 ```bash
 $ greet Ada
 [ERROR] 'greet' was not run, because you haven't allowed /home/ada/myproj/.gnarly.yml
-[ERROR] Read that file first. If you trust it, run: gnarly allow
-$ gnarly allow
+[ERROR] Read that file first. If you trust it, run: gnarly allow /home/ada/myproj/.gnarly.yml
+$ gnarly allow /home/ada/myproj/.gnarly.yml
 Allowed /home/ada/myproj/.gnarly.yml
 $ greet Ada
 Hello, Ada!
@@ -154,8 +154,14 @@ Hello, Ada!
 - You need to allow each file once, and again whenever it changes, whether you
   edited it or pulled a new version. gnarly then shows a `diff` command that
   lists the changes.
+- `gnarly allow` without a file name allows the nearest file.
+- When several files apply, as described in
+  [Config File Search Path](#config-file-search-path), each needs its own
+  approval. A command runs if the file that defines it is allowed.
+- If a nearer file overrides a command and isn't allowed, gnarly says so. It
+  doesn't run the version from a file further up instead.
 - A file that `gnarly init` made is allowed until you change it.
-- `gnarly deny` takes the approval back.
+- `gnarly deny` takes the approval back. It takes a file name too.
 - `gnarly`, `gnarly --verbose` and `gnarly show` work without it, because they
   only read the file.
 - In a CI job, run `bash ~/.gnarly/gnarly.sh allow` first.
@@ -188,6 +194,9 @@ deploy: Build the site and upload it to staging
 gst: git status "$@"
 ```
 
+If commands come from more than one file, `gnarly --verbose` lists them under the
+path of each file, nearest first. Overridden commands are left out.
+
 ## Running a Command by Name
 
 `gnarly run <command> [arguments]` runs a command without waiting for the shell
@@ -207,38 +216,58 @@ to not find it. Use it when the name alone doesn't work:
   effect on the shell that you type in.
 - gnarly runs only when the shell finds no alias, function, builtin or program
   with that name. A command named `test` needs `gnarly run test`.
-- A command can call other gnarly commands, but not itself.
+- A command can call other gnarly commands, but not itself. If it calls its own
+  name, it gets the command that it overrides, if there is one.
 - Names that gnarly doesn't know go to the command-not-found handler that your
   shell had before `gnarly.sh` was sourced, such as the one on Ubuntu that
   suggests packages.
 
 ## Config File Search Path
 
-As described in the Overview, the commands exutable by `gnarly` are defined in
-a `.gnarly.yml` file.
+As described in the Overview, the commands executable by `gnarly` are defined in
+`.gnarly.yml` files.
 
-`gnarly` first looks for this `.gnarly.yml` file in the current working
-directory. If it exists, then the command to be executed is looked up in this
-file. Otherwise, `gnarly` iterates through all parent directories of the
-current working directory looking for a `.gnarly.yml` file until one is found.
-If no file is found, then a "command not found" error message is echoed, and
-`gnarly` exits.
+`gnarly` uses the `.gnarly.yml` file in the current working directory and those in
+all of its parent directories, as far up as `GNARLY_PATH` allows. It looks for a
+command in the nearest file first, and then in each file further up. If no file
+has the command, the result is the usual "command not found" message.
 
-For example, say you have created a `gnarly` config file at this location:
+For example, say you have these two files:
 
-`/projects/myproj/.gnarly.yml`
+```yaml
+# /home/ada/.gnarly.yml
+commands:
+  gst: git status "$@"
+  test: echo "This project has no tests"
+```
 
-In that case, you can execute `gnarly` commands from this config file in any
-child directory of `/projects/myproj`, such as `/projects/myproj/src/app/profile`.
+```yaml
+# /home/ada/myproj/.gnarly.yml
+commands:
+  test: ./run-tests.sh "$@"
+  deploy: ./deploy.sh staging
+```
 
-In this way, the commands configured in your `.gnarly.yml` file can be
-tailored to this particular project and activated only when you are in this
-directory or any subdirectory. Contrast this with bash aliases, which apply
-regardless of which directory you are in.
+Anywhere in `/home/ada/myproj`, such as in `/home/ada/myproj/src/app/profile`, you
+can use `gst`, `deploy` and the project's own `gnarly run test`. In your other
+directories, `gst` still works, `deploy` doesn't exist, and `gnarly run test` uses
+the one in your home directory.
 
-As a result, `gnarly` is very useful as a way of managing several commands or
-small scripts that are frequently used in a project. The `gnarly` config file
-can be checked into version control and shared with other team members as well.
+This way, you can keep personal commands in your home directory, and tailor
+others to a project, where they're active only in that directory and its
+subdirectories. Contrast this with bash aliases, which apply regardless of which
+directory you are in. A project's file can be checked into version control and
+shared with other team members as well.
+
+A few details:
+
+- A command runs in the directory that you're in, not in the one that has its
+  file. Scripts can use `$GNARLY_CFG_DIR` for the latter.
+- A command can extend the one that it overrides, by calling its own name. In the
+  project above, `gst: git fetch && gst "$@"` would run the `gst` from your home
+  directory after the fetch.
+- If a nearer file can't be read, gnarly stops there, because that file may
+  override the command.
 
 ## Initialize a Directory for Use With Gnarly
 
@@ -287,13 +316,13 @@ is is unlike other `*_HOME` environment variables with which you may be familiar
 
 ### Dynamic Settings
 
-These environment variables are set when gnarly finds and activates a `.gnarly.yml` file. They can be useful to
+These environment variables are set when gnarly runs a command. They can be useful to
 reference within command definitions inside of a `.gnarly.yml` file.
 
 | Name                 | Description                                                                                 |
 | -------------------- | ------------------------------------------------------------------------------------------- |
-| `GNARLY_CFG_DIR`     | Full path to the directory that holds the in-effect gnarly config file                      |
-| `GNARLY_CFG_FILE`    | Full path to the gnarly config file in effect                                               |
+| `GNARLY_CFG_DIR`     | Full path to the directory that holds the config file that defines the running command      |
+| `GNARLY_CFG_FILE`    | Full path to the config file that defines the running command                               |
 
 ## Running the tests
 

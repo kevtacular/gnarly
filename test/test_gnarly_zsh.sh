@@ -92,6 +92,21 @@ test_zsh_needs_approval() {
     assertEquals "hello" "$(in_zsh 'gnarly allow > /dev/null; g-hello')"
 }
 
+test_zsh_command_of_parent_directory() {
+    create_gnarly_file
+    mkdir sub
+    printf 'commands:\n  g-hello: echo sub; g-hello\n' > sub/.gnarly.yml
+    cd sub || exit 1
+    assertEquals "$TEST_DIR" "$(in_zsh g-dir)"
+
+    result=$(in_zsh g-hello 2>&1)
+    assertEquals 126 $?
+    assertContains "$result" "run: gnarly allow $TEST_DIR/sub/.gnarly.yml"
+
+    in_zsh 'gnarly allow' > /dev/null
+    assertEquals $'sub\nhello' "$(in_zsh g-hello)"
+}
+
 # Settings that are not exported in .zshrc still apply
 test_zsh_settings() {
     printf 'commands:\n  g-other: echo other\n' > other.yml

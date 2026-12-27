@@ -4,7 +4,7 @@ source common.sh
 
 test_base() {
     touch ".gnarly.yml"
-    _gnarly_find_cfg_file
+    _gnarly_find_cfg_files
     assertEquals "$PWD/.gnarly.yml" "$GNARLY_CFG_FILE"
 }
 
@@ -14,7 +14,7 @@ test_level1() {
     mkdir level1
     pushd level1 > /dev/null || exit 1
 
-    _gnarly_find_cfg_file
+    _gnarly_find_cfg_files
     assertEquals "$gfile" "$GNARLY_CFG_FILE"
 
     popd > /dev/null || exit 1
@@ -27,7 +27,7 @@ test_level2() {
     mkdir -p level1/level2
     pushd level1/level2 > /dev/null || exit 1
 
-    _gnarly_find_cfg_file
+    _gnarly_find_cfg_files
     assertEquals "$gfile" "$GNARLY_CFG_FILE"
 
     popd > /dev/null || exit 1
@@ -40,7 +40,7 @@ test_level3() {
     mkdir -p level1/level2/level3
     pushd level1/level2/level3 > /dev/null || exit 1
 
-    _gnarly_find_cfg_file
+    _gnarly_find_cfg_files
     assertEquals "$gfile" "$GNARLY_CFG_FILE"
 
     popd > /dev/null || exit 1

@@ -91,9 +91,9 @@ test_level1() {
     create_gnarly_file_level1
     pushd level1 > /dev/null || exit 1
 
-    expected=$'cpuinfo'
+    expected=$'cpuinfo\ngecho\nkerninfo\nsysinfo'
     result=$(gnarly)
-    assertEquals "Should find commands in level1" "$expected" "$result"
+    assertEquals "Should list level1 first, then its parent" "$expected" "$result"
 }
 
 test_level2() {
@@ -102,9 +102,9 @@ test_level2() {
     create_gnarly_file_level2
     pushd level1/level2 > /dev/null || exit 1
 
-    expected=$'meminfo'
+    expected=$'meminfo\ncpuinfo\ngecho\nkerninfo\nsysinfo'
     result=$(gnarly)
-    assertEquals "Should find commands in level2" "$expected" "$result"
+    assertEquals "Should list level2 first, then its parents" "$expected" "$result"
 }
 
 test_level3() {
@@ -114,9 +114,9 @@ test_level3() {
     create_gnarly_file_level3
     pushd level1/level2/level3 > /dev/null || exit 1
 
-    expected=$'diskinfo\ndistroinfo\nkerninfo\nmeminfo'
+    expected=$'diskinfo\ndistroinfo\nkerninfo\nmeminfo\ncpuinfo\ngecho\nsysinfo'
     result=$(gnarly)
-    assertEquals "Should find commands in level3" "$expected" "$result"
+    assertEquals "Should list each name once, nearest file first" "$expected" "$result"
 }
 
 test_invalid_yaml() {
