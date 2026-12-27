@@ -40,6 +40,10 @@ if [ -z "${E_YQ_NOT_FOUND+x}" ]; then
     readonly E_YQ_NOT_FOUND=3
 fi
 
+if [ -z "${E_CONFIG_UNREADABLE+x}" ]; then
+    readonly E_CONFIG_UNREADABLE=4
+fi
+
 # Debug logging
 _gdebug() {
     if [ "$GNARLY_DEBUG" != 0 ]; then
@@ -59,6 +63,62 @@ _gnarly_check_yq() {
         return $E_YQ_NOT_FOUND
     fi
     return $E_SUCCESS
+}
+
+# Query the active config file with whichever yq is installed. Two unrelated
+# tools share that name, and they have different query languages:
+#
+#   - https://github.com/mikefarah/yq (Homebrew, snap, GitHub releases)
+#   - https://github.com/kislyuk/yq (apt on Ubuntu and Debian, pip), a wrapper
+#     around jq
+#
+# $1 is the query for the first, and $2 is the same query for the second.
+# The file is piped in because the snap package can't open hidden files itself.
+_gnarly_yq() {
+    local yq_version
+    yq_version=$(yq --version 2>&1)
+    _gdebug "yq version: $yq_version"
+
+    case "$yq_version" in
+        "yq version "[1-3].*)
+            _gerror "gnarly needs version 4 of yq, but found '$yq_version'"
+            return $E_CONFIG_UNREADABLE
+            ;;
+        *mikefarah* | "yq version "*)
+            cat "$GNARLY_CFG_FILE" | yq eval "$1" -
+            ;;
+        *)
+            cat "$GNARLY_CFG_FILE" | yq -r "$2"
+            ;;
+    esac || {
+        _gerror "yq could not read $GNARLY_CFG_FILE"
+        return $E_CONFIG_UNREADABLE
+    }
+}
+
+# Look up a command in the active config file. Prints its argument names on the
+# first line, separated by commas, and its script on the lines after that.
+_gnarly_lookup() {
+    # A name with a quote or backslash can't be put in a query safely
+    case "$1" in
+        *[\"\\]*) return $E_COMMAND_NOT_FOUND ;;
+    esac
+
+    local entry=".commands[\"$1\"]"
+    local definition
+    definition=$(_gnarly_yq \
+        "(($entry | select(tag == \"!!map\") | .args | select(tag == \"!!seq\") | [.[]] | join(\",\")) // \"\"),
+         (($entry | select(tag == \"!!map\") | .script) // ($entry | select(tag != \"!!map\")) // \"\")" \
+        "$entry | if type == \"object\"
+            then ([.args | arrays | .[] | tostring] | join(\",\")), (.script // \"\")
+            else \"\", (. // \"\")
+            end") || return $?
+
+    # $(...) drops trailing newlines, so one line means that there is no script
+    case "$definition" in
+        *$'\n'*) printf '%s\n' "$definition" ;;
+        *) return $E_COMMAND_NOT_FOUND ;;
+    esac
 }
 
 # Find the nearest gnarly config file by traversing up the directory tree
@@ -100,25 +160,15 @@ _gnarly_find_cfg_file() {
     return $E_CONFIG_NOT_FOUND
 }
 
-# Validate command arguments against the config
+# Assign command arguments to the names listed in the config
 _gnarly_validate_args() {
     local cmd=$1
-    shift
+    local names
+    IFS=',' read -ra names <<< "$2"
+    shift 2
     
-    # First check if the command has an args array defined
-    local args_type
-    args_type=$(yq ".commands.$cmd.args | type" "$GNARLY_CFG_FILE")
-    _gdebug "Command '$cmd' args type: $args_type"
-    if [ "$args_type" != "!!seq" ] && [ "$args_type" != "array" ]; then
-        return $E_SUCCESS
-    fi
-    
-    local i=0
     local arg
-    while true; do
-        arg=$(yq ".commands.$cmd.args[$i]" "$GNARLY_CFG_FILE")
-        [ "$arg" = "null" ] && break
-        
+    for arg in "${names[@]}"; do
         if ! [[ "$arg" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
             _gerror "Invalid argument name '$arg' for command '$cmd'"
             return $E_INVALID_ARGS
@@ -131,7 +181,6 @@ _gnarly_validate_args() {
         eval "$arg=$1"
         _gdebug "Setting argument $arg=$1"
         shift
-        ((i++))
     done
     
     return $E_SUCCESS
@@ -149,20 +198,12 @@ _gnarly_command() {
         return $E_CONFIG_NOT_FOUND
     }
     
-    # Try to get script first
-    cmd=$(yq ".commands.$gcommand.script" "$GNARLY_CFG_FILE")
-    
-    if [ "$cmd" = "null" ] || [ -z "$cmd" ]; then
-        # Fall back to simple command
-        cmd=$(yq ".commands.$gcommand" "$GNARLY_CFG_FILE")
-    fi
-    
-    if [ "$cmd" = "null" ] || [ -z "$cmd" ]; then
-        return $E_COMMAND_NOT_FOUND
-    fi
+    local definition
+    definition=$(_gnarly_lookup "$gcommand") || return $E_COMMAND_NOT_FOUND
+    cmd=${definition#*$'\n'}
     
     # Validate arguments if present
-    _gnarly_validate_args "$gcommand" "$@" || return $?
+    _gnarly_validate_args "$gcommand" "${definition%%$'\n'*}" "$@" || return $?
     
     _gdebug "Executing command: $cmd"
     eval "$cmd"
@@ -212,7 +253,11 @@ _gnarly_verbose() {
         return $E_CONFIG_NOT_FOUND
     fi
     
-    yq e '.commands | to_entries() | .[] | ((select(.value.script == null) | .key + ": " + (.value | split("\n") | .[0])), (select(.value.script != null) | .key + ": [script]"))' "$GNARLY_CFG_FILE" | sort
+    _gnarly_yq \
+        '.commands | to_entries() | .[] | ((select(.value.script == null) | .key + ": " + (.value | split("\n") | .[0])), (select(.value.script != null) | .key + ": [script]"))' \
+        '(.commands // {}) | to_entries[] | .key + ": " +
+            (if (.value | type) == "object" then "[script]" else (.value | tostring | split("\n")[0]) end)' |
+        sort
 }
 
 # Initialize a new gnarly configuration
@@ -258,11 +303,22 @@ _gnarly_show() {
         return $E_CONFIG_NOT_FOUND
     fi
     
-    cmd_def=$(yq ".commands.$cmd" "$GNARLY_CFG_FILE")
-    if [ "$cmd_def" = "null" ]; then
-        _gerror "Command not found: $cmd"
-        return $E_COMMAND_NOT_FOUND
-    fi
+    _gnarly_lookup "$cmd" >/dev/null || {
+        local status=$?
+        [ "$status" -eq "$E_COMMAND_NOT_FOUND" ] && _gerror "Command not found: $cmd"
+        return "$status"
+    }
+    
+    # The second query prints YAML in the same style as the first
+    cmd_def=$(_gnarly_yq \
+        ".commands[\"$cmd\"]" \
+        ".commands[\"$cmd\"] | if type != \"object\" then . else
+            to_entries[] | .key as \$key | .value |
+            if type == \"array\" then \"\\(\$key):\", (.[] | \"  - \\(.)\")
+            elif type == \"string\" and contains(\"\\n\")
+                then \"\\(\$key): |\", (rtrimstr(\"\\n\") | split(\"\\n\")[] | \"  \" + .)
+            else \"\\(\$key): \\(.)\" end
+        end") || return $?
     
     echo "$cmd_def"
 }
@@ -324,7 +380,7 @@ gnarly() {
             ;;
         "")
             if [ -f "$GNARLY_CFG_FILE" ]; then
-                yq '.commands.* | key' "$GNARLY_CFG_FILE"
+                _gnarly_yq '.commands.* | key' '(.commands // {}) | keys_unsorted[]'
             else
                 _gerror "No gnarly commands found"
                 return $E_CONFIG_NOT_FOUND

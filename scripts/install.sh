@@ -26,7 +26,7 @@ install_gnarly() {
     # Check for yq dependency
     if ! command -v yq &> /dev/null; then
         echo "Error: yq is not on the PATH. Please install yq and add it to the PATH to continue."
-        echo "Installation instructions: https://github.com/mikefarah/yq/#install"
+        echo "For example: 'sudo apt install yq' on Ubuntu or Debian, or 'brew install yq' on macOS."
         exit 1
     fi
 

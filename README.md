@@ -15,9 +15,18 @@ This will install `gnarly` to `~/.gnarly` and add a line to your `.bashrc` to so
 Gnarly is similar to the aliases commonly used in shells such as bash, but the
 alias definitions are stored in YAML files.
 
-_NOTE: Gnarly currently supports only the bash shell. It requires the
-[yq](https://github.com/mikefarah/yq/#install) utility to be installed and on
-the `$PATH`._
+_NOTE: Gnarly currently supports only the bash shell. It requires `yq` to be
+installed and on the `$PATH`._
+
+Two different tools are named `yq`, and gnarly works with either:
+
+| Tool                                                | Usually installed with                                   |
+| --------------------------------------------------- | -------------------------------------------------------- |
+| [mikefarah/yq](https://github.com/mikefarah/yq)     | `brew install yq`, `snap install yq` or a GitHub release |
+| [kislyuk/yq](https://github.com/kislyuk/yq)         | `apt install yq` (Ubuntu, Debian) or `pip install yq`    |
+
+For mikefarah/yq, use version 4.16 or later. The kislyuk one also needs
+[jq](https://jqlang.org), which `apt` installs with it.
 
 Gnarly works by defining a shell _hook_ that gets called whenever a command is
 not found. For example, if you try to execute this command in your bash shell,

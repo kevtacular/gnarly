@@ -122,7 +122,7 @@ test_invalid_yaml() {
     gnarly init > /dev/null
     echo "invalid: yaml: content" > .gnarly.yml
     result=$(gecho 2>&1)
-    assertContains "Should handle invalid YAML" "$result" "Error: bad file"
+    assertContains "Should handle invalid YAML" "$result" "yq could not read $PWD/.gnarly.yml"
 }
 
 # Debug mode tests
